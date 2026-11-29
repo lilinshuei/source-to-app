@@ -41,21 +41,21 @@ source-to-app splits the journey into evidence-backed steps: preflight, one-comm
 
 ## Install
 
-### From GitHub (recommended for 2.0)
-
-```powershell
-dsh plugin --profile web add github:lilinshuei/source-to-app
-```
-
-Use `--profile desktop` for the desktop app; restart DSH after installing.
-
-### From npm
+### From npm (recommended)
 
 ```powershell
 dsh plugin --profile web add source-to-app
 ```
 
-The registry currently serves **1.0.0**. Version 2.0 has not been published to npm yet, so use the GitHub command above for the new pipeline. In the DSH desktop "Add plugin" dialog, enter only the package name.
+Use this for the latest registry release. In the DSH desktop "Add plugin" dialog, enter only the package name.
+
+### From GitHub
+
+```powershell
+dsh plugin --profile web add github:lilinshuei/source-to-app
+```
+
+Use this to track the latest source, or when npm is unavailable. Use `--profile desktop` for the desktop app; restart DSH after installing.
 
 ### Manual install
 

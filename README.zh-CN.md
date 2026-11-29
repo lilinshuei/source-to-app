@@ -41,21 +41,21 @@ source-to-app 把这段路拆成有证据的几步：体检、一条命令打包
 
 ## 安装
 
-### 从 GitHub 安装（2.0 推荐）
-
-```powershell
-dsh plugin --profile web add github:lilinshuei/source-to-app
-```
-
-桌面端把 `web` 换成 `desktop`；装完重启 DSH。
-
-### 从 npm 安装
+### 从 npm 安装（推荐）
 
 ```powershell
 dsh plugin --profile web add source-to-app
 ```
 
-registry 目前提供的是 **1.0.0**。2.0 还没有发布到 npm，想要新管线请用上面的 GitHub 命令。DSH 桌面端「添加插件」窗口里只填包名。
+用于安装 registry 上的最新稳定版。DSH 桌面端「添加插件」窗口里只填包名。
+
+### 从 GitHub 安装
+
+```powershell
+dsh plugin --profile web add github:lilinshuei/source-to-app
+```
+
+用于跟踪最新源码，或 npm 不可用时。桌面端把 `web` 换成 `desktop`；装完重启 DSH。
 
 ### 手动安装
 
