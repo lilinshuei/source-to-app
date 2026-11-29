@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -37,6 +37,14 @@ function makeIsolatedEnv(baseEnv, extraEnv) {
     env[name] = dir
   }
   mkdirSync(root, { recursive: true })
+  if (process.platform === 'linux') {
+    for (const name of ['XDG_RUNTIME_DIR', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'XDG_DATA_HOME']) {
+      const dir = join(root, name.toLowerCase())
+      mkdirSync(dir, { recursive: true })
+      env[name] = dir
+    }
+    try { chmodSync(env.XDG_RUNTIME_DIR, 0o700) } catch { /* ignore */ }
+  }
   for (const [name, value] of Object.entries(extraEnv || {})) {
     validateEnvName(name)
     env[name] = String(value)

@@ -225,7 +225,7 @@ async function main() {
     else if (config.packageManager === 'npm') argv = [...prefix, 'exec', '--', 'tauri', ...target.commandArgs]
     else argv = [...prefix, 'exec', 'tauri', ...target.commandArgs]
   } else if (config.builder === 'electron-builder') {
-    argv = [...prefix, 'run', config.script, '--', ...target.commandArgs, `--config.directories.output=${config.buildOutputDir}`]
+    argv = [...prefix, 'run', config.script, '--', ...target.commandArgs, '--publish', 'never', `--config.directories.output=${config.buildOutputDir}`]
   } else {
     argv = [...prefix, 'run', config.script, '--', ...target.commandArgs]
   }
@@ -288,7 +288,11 @@ async function main() {
     writeFileSync(join(reportsDir, `${config.target}-smoke.json`), `${JSON.stringify(smokeResult, null, 2)}\n`)
     if (!smokeResult.ok) {
       log('fail', `启动冒烟失败：exit=${smokeResult.exitCode ?? 'n/a'} error=${smokeResult.error || 'process exited early'}`)
-      if (smokeResult.stderrTail && !jsonMode) console.log(smokeResult.stderrTail)
+      if (jsonMode) {
+        console.log(JSON.stringify({ schema: 'source-to-app/build-result/v1', ok: false, stage: 'smoke', smoke: smokeResult, artifactDir }, null, 2))
+      } else if (smokeResult.stderrTail) {
+        console.log(smokeResult.stderrTail)
+      }
       if (parked.length > 0 && config.rollbackOnFailure) rollbackParked(parked)
       return 1
     }

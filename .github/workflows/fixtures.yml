@@ -35,15 +35,29 @@ jobs:
       - name: Install fixture dependencies
         working-directory: fixtures/electron-minimal
         run: npm ci
+      - name: Install Linux Electron runtime dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-0 libnss3 libxss1 libasound2t64 libgbm1 xvfb
       - name: Package with source-to-app
         shell: bash
         run: |
-          node scripts/package.mjs \
-            --project-root fixtures/electron-minimal \
-            --desktop-dir . \
-            --target ${{ matrix.target }} \
-            --package-manager npm \
-            --json
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            xvfb-run -a node scripts/package.mjs \
+              --project-root fixtures/electron-minimal \
+              --desktop-dir . \
+              --target ${{ matrix.target }} \
+              --package-manager npm \
+              --json
+          else
+            node scripts/package.mjs \
+              --project-root fixtures/electron-minimal \
+              --desktop-dir . \
+              --target ${{ matrix.target }} \
+              --package-manager npm \
+              --json
+          fi
       - name: Verify artifact
         shell: bash
         run: |
@@ -57,9 +71,11 @@ jobs:
             --size-report \
             --json
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: fixture-${{ matrix.target }}
           path: |
             fixtures/electron-minimal/.source-to-app-build/**
             fixtures/electron-minimal/.source-to-app-reports/*
-          if-no-files-found: error
+          include-hidden-files: true
+          if-no-files-found: warn

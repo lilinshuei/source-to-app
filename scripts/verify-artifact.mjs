@@ -78,7 +78,11 @@ function main() {
     if (!existsSync(full)) problems.push(`关键文件缺失：${rel}`)
   }
 
-  const asarPath = join(artifact, 'resources', 'app.asar')
+  const asarCandidates = [
+    join(artifact, 'resources', 'app.asar'),
+    join(artifact, 'Contents', 'Resources', 'app.asar'),
+  ]
+  const asarPath = asarCandidates.find((candidate) => existsSync(candidate)) || asarCandidates[0]
   for (const needle of args.expectInAsar || []) {
     if (typeof needle !== 'string') continue
     if (!existsSync(asarPath)) {
