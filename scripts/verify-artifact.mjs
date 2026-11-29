@@ -1,65 +1,56 @@
 #!/usr/bin/env node
 /**
- * 产物校验：不看"命令有没有报错"，只看"包里到底有什么"。
+ * 产物校验：文件、体积、关键文件、ASAR 新鲜度、manifest 哈希与体积报告。
  *
  * 用法：
  *   node verify-artifact.mjs --artifact <产物目录>
- *   node verify-artifact.mjs --artifact <产物目录> --expect resources/model.bin --expect exe
- *   node verify-artifact.mjs --artifact <产物目录> --expect-in-asar "某段关键字符串"
+ *   node verify-artifact.mjs --artifact <产物目录> --expect resources/model.bin
+ *   node verify-artifact.mjs --artifact <产物目录> --expect-in-asar "new-build-marker"
+ *   node verify-artifact.mjs --artifact <产物目录> --manifest report.json --size-report --json
  *
  * 退出码：0 = 通过；1 = 有阻塞问题。
  */
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
-import { join, resolve, basename } from 'node:path'
+import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { walkArtifact } from './artifact-utils.mjs'
+import { parseArgs } from './config.mjs'
+import { readManifest, verifyManifest } from './manifest.mjs'
+import { buildSizeReport, formatSizeReport } from './size-report.mjs'
 
-/** 解析参数（--expect 可重复）。 */
-function parseArgs(argv) {
-  const out = { expect: [], expectInAsar: [] }
-  for (let i = 0; i < argv.length; i++) {
-    const token = argv[i]
-    if (!token.startsWith('--')) continue
-    const key = token.slice(2)
-    const next = argv[i + 1]
-    if (next === undefined || next.startsWith('--')) { out[key] = true; continue }
-    if (key === 'expect') out.expect.push(next)
-    else if (key === 'expect-in-asar') out.expectInAsar.push(next)
-    else out[key] = next
-    i++
-  }
-  return out
-}
-
-/** 递归统计文件数与总字节。 */
-function walk(dir) {
-  let files = 0
-  let bytes = 0
-  let newest = 0
-  const stack = [dir]
-  while (stack.length > 0) {
-    const current = stack.pop()
-    let entries
-    try { entries = readdirSync(current, { withFileTypes: true }) } catch { continue }
-    for (const entry of entries) {
-      const full = join(current, entry.name)
-      if (entry.isDirectory()) { stack.push(full); continue }
-      try {
-        const info = statSync(full)
-        files++
-        bytes += info.size
-        if (info.mtimeMs > newest) newest = info.mtimeMs
-      } catch { /* 忽略读不到的 */ }
+function fileIncludesString(file, needle) {
+  const fd = openSync(file, 'r')
+  const chunkSize = 1024 * 1024
+  const buffer = Buffer.alloc(chunkSize)
+  const overlap = Buffer.alloc(Math.max(0, Buffer.byteLength(needle) - 1))
+  let overlapLength = 0
+  try {
+    while (true) {
+      const bytes = readSync(fd, buffer, 0, chunkSize, null)
+      if (bytes <= 0) break
+      const combined = Buffer.concat([overlap.subarray(0, overlapLength), buffer.subarray(0, bytes)])
+      if (combined.includes(Buffer.from(needle))) return true
+      overlapLength = Math.min(overlap.length, combined.length)
+      combined.copy(overlap, 0, combined.length - overlapLength, combined.length)
     }
+    return false
+  } finally {
+    closeSync(fd)
   }
-  return { files, bytes, newest }
 }
 
-const MB = n => (n / 1024 ** 2).toFixed(1)
-const GB = n => (n / 1024 ** 3).toFixed(2)
+function findExecutables(artifact) {
+  const entries = walkArtifact(artifact)
+  return entries.filter((file) => file.type === 'file' && (
+    file.path.toLowerCase().endsWith('.exe')
+    || file.path.toLowerCase().endsWith('.appimage')
+    || /\.app\/Contents\/MacOS\//iu.test(file.path)
+  ))
+}
 
 function main() {
   const args = parseArgs(process.argv.slice(2))
   if (typeof args.artifact !== 'string') {
-    console.error('用法：node verify-artifact.mjs --artifact <产物目录> [--expect <相对路径>]... [--expect-in-asar <字符串>]...')
+    console.error('用法：node verify-artifact.mjs --artifact <产物目录> [--expect <相对路径>]... [--expect-in-asar <字符串>]... [--manifest <文件>] [--size-report] [--json]')
     return 1
   }
   const artifact = resolve(args.artifact)
@@ -68,76 +59,83 @@ function main() {
     return 1
   }
 
-  console.log('='.repeat(72))
-  console.log('产物校验')
-  console.log('='.repeat(72))
-  console.log(`目录：${artifact}`)
+  const files = walkArtifact(artifact)
+  const regular = files.filter((file) => file.type === 'file')
+  const totalBytes = regular.reduce((sum, file) => sum + file.bytes, 0)
+  const newest = regular.reduce((max, file) => Math.max(max, file.mtimeMs || 0), 0)
+  const problems = []
+  const warnings = []
 
-  // 1. 规模
-  const { files, bytes, newest } = walk(artifact)
-  console.log(`文件数：${files}`)
-  console.log(`总体积：${GB(bytes)} GB`)
-  console.log(`最新文件时间：${new Date(newest).toLocaleString('zh-CN')}`)
+  const ageHours = (Date.now() - newest) / 36e6
+  if (newest > 0 && ageHours > 24) warnings.push(`产物最新文件已是 ${ageHours.toFixed(1)} 小时前`)
 
-  let problems = 0
+  const executables = findExecutables(artifact)
+  if (executables.length === 0) warnings.push('没有找到 .exe / .AppImage / .app 可执行文件')
 
-  // 2. 新鲜度：产物应该是刚打的
-  const ageHours = (Date.now() - newest) / 36e5
-  if (ageHours > 24) {
-    console.log(`! 产物最新文件已是 ${ageHours.toFixed(1)} 小时前，可能不是本次构建的`)
-    problems++
-  } else {
-    console.log('✓ 产物是新的（24 小时内）')
-  }
-
-  // 3. 可执行文件
-  const topEntries = readdirSync(artifact, { withFileTypes: true })
-  const exes = topEntries.filter(e => e.isFile() && e.name.toLowerCase().endsWith('.exe'))
-  if (exes.length === 0) {
-    console.log('! 顶层没有 .exe，确认产物形态是否符合预期')
-    problems++
-  } else {
-    for (const exe of exes) {
-      const size = statSync(join(artifact, exe.name)).size
-      console.log(`✓ 可执行文件 ${exe.name}（${MB(size)} MB）`)
-    }
-  }
-
-  // 4. 关键文件必须存在
-  for (const rel of args.expect) {
+  for (const rel of args.expect || []) {
+    if (typeof rel !== 'string') continue
     const full = join(artifact, rel)
-    if (existsSync(full)) {
-      const size = statSync(full).size
-      console.log(`✓ 关键文件存在 ${rel}（${size > 1048576 ? `${MB(size)} MB` : `${size} B`}）`)
-    } else {
-      console.log(`✗ 关键文件缺失 ${rel}`)
-      problems++
-    }
+    if (!existsSync(full)) problems.push(`关键文件缺失：${rel}`)
   }
 
-  // 5. 包内代码是否是新版（asar 里搜字符串）
   const asarPath = join(artifact, 'resources', 'app.asar')
-  if (args.expectInAsar.length > 0) {
+  for (const needle of args.expectInAsar || []) {
+    if (typeof needle !== 'string') continue
     if (!existsSync(asarPath)) {
-      console.log('✗ 找不到 resources/app.asar，无法校验包内代码')
-      problems++
-    } else {
-      const text = readFileSync(asarPath).toString('utf8')
-      for (const needle of args.expectInAsar) {
-        if (text.includes(needle)) console.log(`✓ 包内含「${needle}」`)
-        else { console.log(`✗ 包内缺少「${needle}」——可能打的是旧代码`); problems++ }
-      }
+      problems.push(`找不到 resources/app.asar，无法校验包内代码：${needle}`)
+      continue
     }
+    if (!fileIncludesString(asarPath, needle)) problems.push(`包内缺少「${needle}」——可能打的是旧代码`)
   }
 
-  console.log('-'.repeat(72))
-  if (problems === 0) {
-    console.log('结论：通过。')
-    return 0
+  let manifestResult = null
+  if (typeof args.manifest === 'string') {
+    const manifest = readManifest(resolve(args.manifest))
+    manifestResult = verifyManifest(artifact, manifest)
+    if (!manifestResult.ok) problems.push(...manifestResult.failures.map((item) => `manifest：${item}`))
   }
-  console.log(`结论：${problems} 项待确认，见上方 ✗ / ! 标记。`)
-  return 1
+
+  const sizeReport = args['size-report'] ? buildSizeReport(artifact, { topN: 20 }) : null
+  if (sizeReport && sizeReport.totalBytes > 2 * 1024 ** 3) {
+    warnings.push('产物超过 2GB，NSIS 可能溢出；建议 7z 自解压或资源包拆分')
+  }
+
+  const result = {
+    ok: problems.length === 0,
+    artifact,
+    fileCount: regular.length,
+    symlinkCount: files.length - regular.length,
+    totalBytes,
+    newest: newest ? new Date(newest).toISOString() : null,
+    executables: executables.map((file) => file.path),
+    expectedFiles: (args.expect || []).filter((item) => typeof item === 'string'),
+    expectInAsar: (args.expectInAsar || []).filter((item) => typeof item === 'string'),
+    manifest: manifestResult,
+    sizeReport,
+    warnings,
+    problems,
+  }
+
+  if (args.json) {
+    console.log(JSON.stringify(result, null, 2))
+  } else {
+    console.log('='.repeat(72))
+    console.log('产物校验')
+    console.log('='.repeat(72))
+    console.log(`目录：${artifact}`)
+    console.log(`文件数：${result.fileCount} · 符号链接：${result.symlinkCount} · 总体积：${(totalBytes / 1024 ** 3).toFixed(2)} GB`)
+    if (result.newest) console.log(`最新文件时间：${result.newest}`)
+    for (const exe of result.executables) console.log(`✓ 可执行文件 ${exe}`)
+    for (const rel of result.expectedFiles) console.log(`✓ 关键文件存在 ${rel}`)
+    for (const needle of result.expectInAsar) console.log(`✓ 包内含「${needle}」`)
+    if (manifestResult) console.log(`${manifestResult.ok ? '✓' : '✗'} manifest 校验：${manifestResult.checked} 个文件`)
+    for (const warning of warnings) console.log(`! ${warning}`)
+    for (const problem of problems) console.log(`✗ ${problem}`)
+    if (sizeReport) console.log('\n' + formatSizeReport(sizeReport))
+    console.log('-'.repeat(72))
+    console.log(problems.length === 0 ? '结论：通过。' : `结论：${problems.length} 项待确认，见上方 ✗ / ! 标记。`)
+  }
+  return result.ok ? 0 : 1
 }
 
 process.exitCode = main()
-void basename

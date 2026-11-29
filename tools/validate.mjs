@@ -18,7 +18,20 @@ const REQUIRED = [
   "scripts/preflight.mjs",
   "scripts/package.mjs",
   "scripts/verify-artifact.mjs",
-  "references/pitfalls.md"
+  "scripts/config.mjs",
+  "scripts/artifact-utils.mjs",
+  "scripts/manifest.mjs",
+  "scripts/size-report.mjs",
+  "scripts/smoke-test.mjs",
+  "scripts/sbom.mjs",
+  "scripts/provenance.mjs",
+  "scripts/sign-artifact.mjs",
+  "scripts/update-metadata.mjs",
+  "scripts/delivery-package.mjs",
+  "tools/test-pipeline.mjs",
+  ".source-to-app.example.json",
+  "references/pitfalls.md",
+  "references/ci-matrix.md"
 ]
 
 const forbidden = [

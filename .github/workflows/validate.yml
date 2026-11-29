@@ -16,6 +16,8 @@ jobs:
         run: node tools/validate.mjs
       - name: Plugin adapter smoke test
         run: node tools/smoke.mjs
+      - name: Pipeline unit tests
+        run: node tools/test-pipeline.mjs
       - name: Package dry run
         run: npm pack --dry-run
       - name: Script syntax

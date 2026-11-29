@@ -1,18 +1,20 @@
 <div align="center">
 
-<img src="assets/banner.svg" alt="source-to-app · 源码打包" width="100%">
+<img src="assets/banner.svg" alt="source-to-app · 桌面打包与发布管线" width="100%">
 
-<h1>source-to-app · 源码打包</h1>
+<h1>source-to-app 2.0 · 桌面打包与发布</h1>
 
-<p><b>源码到双击即用，只差这一条命令。</b></p>
+<p><b>从源码到可验证、可签名、双击即用的程序。</b></p>
 
-<p>Electron / Node 桌面项目打包：自动处理镜像、长路径、缓存清理，并在打完包后真去检查包里有什么。</p>
+<p>Electron / Electron Forge / Tauri 打包：自动处理镜像、长路径与缓存，提供证据清单、体积报告、启动冒烟、SBOM、签名和客户交付包。</p>
 
 [![validate](https://github.com/lilinshuei/source-to-app/actions/workflows/validate.yml/badge.svg)](https://github.com/lilinshuei/source-to-app/actions/workflows/validate.yml)
+[![Version](https://img.shields.io/badge/version-2.0.0-6f42c1?style=flat-square)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-2ea44f?style=flat-square)](LICENSE)
 [![npm](https://img.shields.io/npm/v/source-to-app?style=flat-square)](https://www.npmjs.com/package/source-to-app)
 [![dsh-plugin](https://img.shields.io/badge/topic-dsh--plugin-1f6feb?style=flat-square)](https://github.com/topics/dsh-plugin)
 [![Runtime deps](https://img.shields.io/badge/runtime%20deps-0-lightgrey?style=flat-square)](#环境要求)
+[![Platforms](https://img.shields.io/badge/platform-win%20%7C%20mac%20%7C%20linux-0969da?style=flat-square)](#支持平台)
 
 [English](README.md) · [简体中文](README.zh-CN.md)
 
@@ -22,37 +24,38 @@
 
 ## 它解决什么问题
 
-开发时 npm run dev 一切正常，不代表别人双击就能用。把仓库交给不懂技术的人，中间隔着镜像下载、Windows 260 字符路径、构建清缓存被拦、关键文件静默漏打这些坑。
+开发时 `npm run dev` 一切正常，不代表别人双击就能用。把仓库交给不懂技术的人，中间隔着镜像下载、Windows 260 字符路径、构建清缓存被拦、关键文件静默漏打，以及“安装包打出来了，但程序首次启动就崩”。
 
-这个 Skill 把这段路拆成三步：10 秒体检、一条命令打包、打完真去验货。它不看“命令没报错”就宣布成功，而是检查文件数、体积、关键文件在不在、包里的代码是不是新的。
+source-to-app 把这段路拆成有证据的几步：体检、一条命令打包、产物检查、体积分析、启动冒烟、构建清单，以及可选的 SBOM、provenance、签名、更新元数据和客户交付包。
 
 ## 你会得到什么
 
-- **10 秒体检** — Node 版本、磁盘、路径长度、镜像、包管理器、上次残留，开打前先暴露问题。
-- **自动处理环境坑** — 国内镜像、长路径跳板、缓存清理被拦，都有对应处理，不用手记环境变量。
-- **一条命令打包** — 预检 → 配置 → 构建 → 打包，中间不用盯。
-- **产物真校验** — 文件数、总体积、关键文件是否存在、app.asar 里的代码是否新鲜。
-- **安全可回退** — 挪走的目录进暂存区而不是直接删；安全开关只限定在构建子进程内。
+- **10 秒体检** — Node、磁盘、路径、镜像、包管理器、构建器、目标平台和上次残留，开打前先暴露。
+- **项目自适应** — 自动识别 npm / pnpm / yarn，以及 electron-builder / Electron Forge / Tauri / 通用脚本。
+- **环境坑处理** — 国内镜像、短路径 junction、缓存安全暂存，全部只影响构建子进程。
+- **真验货** — 关键文件、ASAR 新鲜度、逐文件 SHA-256、体积构成和重复文件。
+- **启动冒烟** — 在隔离配置目录里真正启动程序，检查是否存活、是否立即崩溃，并采集日志。
+- **构建证据清单** — Git commit、lockfile 哈希、工具版本、目标平台、产物哈希、冒烟结果和签名状态。
+- **发布闭环** — CycloneDX SBOM、SLSA 风格 provenance、Windows/macOS 签名钩子、更新元数据校验和客户交付包。
+- **失败可回滚** — 暂存目录有清单；失败且原路径仍空闲时自动恢复。
 
 ## 安装
 
-### npm 一行安装（推荐）
-
-```powershell
-dsh plugin --profile web add source-to-app
-```
-
-在 DSH 桌面端的「添加插件」窗口里，只填包名 `source-to-app`，不要粘贴整条命令。
-
-包已发布到 npm registry，命令最短，也不依赖 GitHub 访问。桌面端把 `web` 换成 `desktop`；装完重启 DSH，新会话即可调用。
-
-### 从 GitHub 安装
+### 从 GitHub 安装（2.0 推荐）
 
 ```powershell
 dsh plugin --profile web add github:lilinshuei/source-to-app
 ```
 
-想跟最新提交，或 npm 拉取不畅时用这条。
+桌面端把 `web` 换成 `desktop`；装完重启 DSH。
+
+### 从 npm 安装
+
+```powershell
+dsh plugin --profile web add source-to-app
+```
+
+registry 目前提供的是 **1.0.0**。2.0 还没有发布到 npm，想要新管线请用上面的 GitHub 命令。DSH 桌面端「添加插件」窗口里只填包名。
 
 ### 手动安装
 
@@ -62,75 +65,183 @@ mkdir -p ~/.dsh/skills
 cp -r source-to-app ~/.dsh/skills/
 ```
 
-最终路径是 `~/.dsh/skills/source-to-app/SKILL.md`。仓库根目录就是 Skill 本体，不用再找子目录。
+最终路径：`~/.dsh/skills/source-to-app/SKILL.md`。
 
 ## 快速上手
 
-### 1. 先体检
+### 1. 放一份配置
 
-```bash
-node scripts/preflight.mjs --project-root <项目根>
+把 `.source-to-app.example.json` 复制到项目根，改名为 `.source-to-app.json`。命令行参数优先于配置文件。
+
+```json
+{
+  "desktopDir": "apps/desktop",
+  "packageManager": "auto",
+  "builder": "auto",
+  "script": "package",
+  "mode": "dir",
+  "targets": ["win-x64"],
+  "unsigned": true,
+  "expectedFiles": ["resources/app.asar"],
+  "expectInAsar": ["new-build-marker"],
+  "smoke": {
+    "enabled": true,
+    "timeoutMs": 10000,
+    "expectAlive": true,
+    "isolateProfile": true
+  }
+}
 ```
 
-✓ 通过 / ! 警告 / ✗ 阻塞；10 秒内知道能不能开打。
-
-### 2. 再打包
+### 2. 先体检
 
 ```bash
-node scripts/package.mjs --project-root <项目根> --desktop-dir apps/desktop --mode dir
+node scripts/preflight.mjs --project-root . --desktop-dir apps/desktop
 ```
 
-给内部测试用 dir；给客户再按体积决定是否做安装程序。
+退出码：`0` 就绪；`1` 有阻塞；`2` 只有警告。
 
-### 3. 最后验货
+### 3. 打包并冒烟
 
 ```bash
-node scripts/verify-artifact.mjs --artifact <产物目录> --expect resources/模型文件.bin
+node scripts/package.mjs \
+  --project-root . \
+  --desktop-dir apps/desktop \
+  --target win-x64 \
+  --mode dir
 ```
 
-不要只看退出码；关键文件与代码新鲜度都要查。
+命令会构建、检查产物、打印体积报告、在隔离配置目录里启动程序，并把证据写到 `.source-to-app-reports/`。
+
+### 4. 再验一次货
+
+```bash
+node scripts/verify-artifact.mjs \
+  --artifact apps/desktop/dist \
+  --manifest .source-to-app-reports/win-x64-manifest.json \
+  --expect-in-asar "new-build-marker" \
+  --size-report \
+  --json
+```
+
+### 5. 出发布包
+
+```bash
+node scripts/package.mjs \
+  --project-root . \
+  --target win-x64 \
+  --mode installer \
+  --sbom \
+  --provenance \
+  --updates \
+  --delivery
+```
+
+有签名凭据时加 `--sign`；只想查看签名计划时加 `--dry-run-sign`。
+
+## 配置说明
+
+| 配置 | 作用 | 默认 |
+|---|---|---|
+| `desktopDir` | 桌面端 package 目录 | `apps/desktop` |
+| `packageManager` | `auto` / `npm` / `pnpm` / `yarn` | 自动识别 |
+| `builder` | `auto` / `electron-builder` / `electron-forge` / `tauri` / `generic` | 自动识别 |
+| `script` | 打包脚本名 | `package` |
+| `mode` | `dir` 或 `installer` | `dir` |
+| `targets` | 目标列表，第一个为默认 | 当前平台/架构 |
+| `targetStyle` | `positional` 或 `flags` | `positional` |
+| `unsigned` | 跳过签名 | `true` |
+| `expectedFiles` | 产物内必须存在的相对路径 | `[]` |
+| `expectInAsar` | `resources/app.asar` 中必须出现的字符串 | `[]` |
+| `smoke.enabled` | 是否做启动冒烟 | `true` |
+| `smoke.executable` | 手动指定可执行文件 | 自动识别 |
+| `smoke.args` | 传给程序的参数 | `[]` |
+| `smoke.timeoutMs` | 存活/退出超时 | `10000` |
+| `smoke.expectAlive` | 要求进程保持存活 | `true` |
+| `smoke.expectExit` | 改为要求指定退出码 | `null` |
+| `size.topN` | 体积表格条数 | `20` |
+| `rollbackOnFailure` | 失败时恢复暂存目录 | `true` |
+| `sbom.enabled` | 生成 CycloneDX SBOM | `false` |
+| `signing.enabled` | 启用签名钩子 | `false` |
+| `provenance.enabled` | 生成 SLSA 风格 provenance | `false` |
+| `updates.enabled` | 校验更新元数据 | `false` |
+| `delivery.enabled` | 生成客户交付包 | `false` |
+
+签名密码、Apple 凭证等秘密只从环境变量或 CI Secret 读取，不能写进这个配置文件。
+
+## 支持平台
+
+| target | 平台 | 说明 |
+|---|---|---|
+| `win-x64` | Windows x64 | 本地主路径 |
+| `win-arm64` | Windows ARM64 | 建议 Windows ARM runner 或支持交叉构建的工具链 |
+| `mac-x64` | macOS Intel | 在 macOS CI 上构建、签名、公证 |
+| `mac-arm64` | macOS Apple Silicon | 在 macOS CI 上构建、签名、公证 |
+| `mac-universal` | macOS universal | 需要工具链支持 |
+| `linux-x64` | Linux x64 | 按构建器产出 AppImage / deb / tar |
+| `linux-arm64` | Linux ARM64 | 建议匹配的 ARM runner |
+
+Tauri 会自动映射 Rust target triple。GitHub Actions、签名 Secret 和 provenance 示例见 [CI 矩阵指南](references/ci-matrix.md)。
 
 ## 能力边界
 
-- 它不会修复项目本身的业务代码错误，只处理打包链路上的环境与配置问题。
-- 超过 2GB 的安装包不建议用 NSIS；脚本会提示，但方案要你拍板。
-- 不提供代码签名证书，也不绕过 SmartScreen。
-- 请只打包自己拥有或已获授权的项目与素材。
+- 它不修复项目业务代码，只处理打包与发布链路。
+- 冒烟通过不等于功能测试完整，正式项目仍要跑自己的集成测试。
+- 签名和公证需要有效证书、凭据和对应操作系统 runner；仓库无法在所有平台上替用户验证。
+- 沙箱与权限仍由宿主控制，这个 Skill 不提供 OS 级隔离。
+- 只打包自己拥有或已获授权的项目和素材。
 
 ## 环境要求
 
 | 项 | 要求 |
 |---|---|
-| 运行环境 | Node.js ≥ 18 |
-| 项目类型 | Electron / Node 桌面项目 |
-| 操作系统 | Windows 优先；其他平台按脚本文档调整 |
-| 签名证书 | 不内置；需要签名时自行提供 |
+| 运行时 | Node.js ≥ 20，建议 22 |
+| 包管理器 | npm、pnpm 或 yarn |
+| 项目类型 | Electron、Electron Forge、Tauri 或脚本驱动的桌面构建 |
+| 操作系统 | Windows 本地完整路径；macOS/Linux 通过对应 runner |
+| 签名 | 可选；证书与凭据由用户提供 |
 
 ## 仓库里有什么
 
 ```
 source-to-app/
-├── scripts/preflight.mjs
-├── scripts/package.mjs
-├── scripts/verify-artifact.mjs
-├── references/pitfalls.md
-├── lib/index.js          # DSH 插件适配层（零依赖）
-├── cordis.patch.yml      # DSH 挂载声明
-├── tools/                # 仓库自检 + 适配层冒烟测试
+├── scripts/
+│   ├── preflight.mjs
+│   ├── package.mjs
+│   ├── verify-artifact.mjs
+│   ├── config.mjs
+│   ├── artifact-utils.mjs
+│   ├── manifest.mjs
+│   ├── size-report.mjs
+│   ├── smoke-test.mjs
+│   ├── sbom.mjs
+│   ├── sign-artifact.mjs
+│   ├── provenance.mjs
+│   ├── update-metadata.mjs
+│   └── delivery-package.mjs
+├── references/
+│   ├── pitfalls.md
+│   └── ci-matrix.md
+├── tools/
+│   ├── validate.mjs
+│   ├── smoke.mjs
+│   └── test-pipeline.mjs
+├── .source-to-app.example.json
+├── lib/index.js
+├── cordis.patch.yml
 └── README.md
 ```
-
-- scripts/preflight.mjs — 开打前环境体检
-- scripts/package.mjs — 镜像、长路径、缓存与构建编排
-- scripts/verify-artifact.mjs — 产物文件、体积与代码新鲜度校验
-- references/pitfalls.md — 按报错症状查原因与处理
 
 ## 安全与隐私
 
 - **零遥测**：不上报使用数据、不内置统计、不访问外部接口。
-- **本地执行**：所有处理都在你的机器上完成；需要联网时只发生在你自己执行的包管理器或下载命令里。
-- **不删文件**：仓库脚本以“只新增、不删除”为约束；需要清理时会先说明并留回退路径。
-- **无凭据**：仓库不包含账号、令牌、Cookie 或本机绝对路径。发现问题请按 [SECURITY.md](SECURITY.md) 私下报告。
+- **本地执行**：需要联网时只发生在你自己执行的包管理器或下载命令里。
+- **不删文件**：构建目录先挪到暂存区，失败时尽量恢复。
+- **无凭据**：仓库不包含账号、令牌、Cookie 或本机绝对路径；签名秘密只放环境变量或 CI Secret。
+- **构建变量白名单**：`NODE_OPTIONS`、`PATH`、`HOME` 等关键变量不能通过配置覆盖。
+- **证据诚实**：manifest 记录真实构建信息，不把本地命令冒充宿主执行，也不把策略沙箱说成 OS 隔离。
+
+发现问题请按 [SECURITY.md](SECURITY.md) 私下报告。
 
 ## 同系列 Skill
 

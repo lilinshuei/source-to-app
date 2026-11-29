@@ -1,0 +1,55 @@
+{
+  "desktopDir": "apps/desktop",
+  "packageManager": "auto",
+  "builder": "auto",
+  "script": "package",
+  "mode": "dir",
+  "targets": ["win-x64"],
+  "targetStyle": "positional",
+  "unsigned": true,
+  "expectedFiles": ["resources/app.asar"],
+  "expectInAsar": ["new-build-marker"],
+  "smoke": {
+    "enabled": true,
+    "executable": "",
+    "args": ["--smoke-test"],
+    "timeoutMs": 10000,
+    "expectAlive": true,
+    "expectExit": null,
+    "isolateProfile": true,
+    "env": {
+      "SMOKE_TEST": "1"
+    }
+  },
+  "size": {
+    "topN": 20,
+    "warnMb": 500,
+    "maxMb": 2000
+  },
+  "rollbackOnFailure": true,
+  "sbom": {
+    "enabled": false
+  },
+  "signing": {
+    "enabled": false,
+    "windows": {
+      "tool": "signtool",
+      "certificateFile": "",
+      "timestampUrl": "http://timestamp.digicert.com"
+    },
+    "macos": {
+      "identityEnv": "APPLE_SIGNING_IDENTITY"
+    }
+  },
+  "provenance": {
+    "enabled": false
+  },
+  "updates": {
+    "enabled": false,
+    "channel": "latest"
+  },
+  "delivery": {
+    "enabled": false,
+    "releaseNotes": ""
+  }
+}

@@ -1,90 +1,78 @@
 #!/usr/bin/env node
 /**
- * 打包前环境体检。10 秒内跑完，不构建、不修改任何东西。
- *
- * 目的：把「二十分钟后才发现打不了」的问题，提前到开打前暴露。
+ * 打包前环境体检。不构建、不修改项目文件。
  *
  * 用法：
  *   node preflight.mjs --project-root <项目根> [--desktop-dir apps/desktop]
+ *   node preflight.mjs --project-root <项目根> --target win-arm64 --package-manager pnpm
  *
  * 退出码：0 = 可以开打；1 = 有阻塞项；2 = 有警告但可继续。
  */
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
 import { execFileSync } from 'node:child_process'
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
+import { join } from 'node:path'
+import { loadConfig, packageManagerCommand, platformToken } from './config.mjs'
 
-/** 一条检查结果。 */
 const results = []
 const push = (level, title, detail, fix) => results.push({ level, title, detail, fix })
 
-/** 解析 --key value 形式的参数。 */
-function parseArgs(argv) {
-  const out = {}
-  for (let i = 0; i < argv.length; i++) {
-    const token = argv[i]
-    if (!token.startsWith('--')) continue
-    const key = token.slice(2)
-    const next = argv[i + 1]
-    if (next === undefined || next.startsWith('--')) out[key] = true
-    else { out[key] = next; i++ }
-  }
-  return out
-}
-
-/** 读 JSON，失败返回 undefined。 */
 function readJson(path) {
   try { return JSON.parse(readFileSync(path, 'utf8')) } catch { return undefined }
 }
 
-/** 把 ">=24.9" 这类约束粗略转成最低主版本号。 */
 function minMajor(range) {
   if (typeof range !== 'string') return undefined
-  const m = /(\d+)(?:\.(\d+))?/u.exec(range.replace(/[^0-9.]/gu, ' ').trim())
-  return m ? Number(m[1]) : undefined
+  const match = /(\d+)(?:\.(\d+))?/u.exec(range.replace(/[^0-9.]/gu, ' ').trim())
+  return match ? Number(match[1]) : undefined
 }
 
-/** 主流程。 */
+function countEntries(dir, limit = 5000) {
+  let count = 0
+  const stack = [dir]
+  while (stack.length > 0 && count <= limit) {
+    const current = stack.pop()
+    let entries
+    try { entries = readdirSync(current, { withFileTypes: true }) } catch { continue }
+    for (const entry of entries) {
+      count += 1
+      if (count > limit) break
+      try { if (entry.isDirectory()) stack.push(join(current, entry.name)) } catch { /* ignore */ }
+    }
+  }
+  return count
+}
+
 function main() {
-  const args = parseArgs(process.argv.slice(2))
-  const projectRoot = resolve(typeof args['project-root'] === 'string' ? args['project-root'] : '.')
-  const desktopDir = resolve(projectRoot, typeof args['desktop-dir'] === 'string' ? args['desktop-dir'] : 'apps/desktop')
-
-  // 1. 项目结构
-  if (!existsSync(join(projectRoot, 'package.json'))) {
-    push('block', '项目根没有 package.json', projectRoot, '用 --project-root 指向真正的项目根')
-  }
-  if (!existsSync(join(desktopDir, 'package.json'))) {
-    push('block', '桌面端子目录没有 package.json', desktopDir, '用 --desktop-dir 指向含 package.json 的子目录')
+  let config
+  try {
+    config = loadConfig(process.argv.slice(2))
+  } catch (error) {
+    push('block', '配置无效', error instanceof Error ? error.message : String(error), '修正 .source-to-app.json 或命令行参数')
+    return finish()
   }
 
-  // 2. Node 版本（优先读项目声明的 engines）
-  const rootPkg = readJson(join(projectRoot, 'package.json'))
+  const rootPkg = readJson(join(config.projectRoot, 'package.json'))
+  const desktopPkg = readJson(join(config.desktopDir, 'package.json'))
+  if (!rootPkg) push('block', '项目根没有可解析的 package.json', config.projectRoot, '用 --project-root 指向真正的项目根')
+  if (!desktopPkg) push('block', '桌面端子目录没有可解析的 package.json', config.desktopDir, '用 --desktop-dir 指向含 package.json 的子目录')
+
   const required = minMajor(rootPkg?.engines?.node)
   const current = Number(process.versions.node.split('.')[0])
   if (required !== undefined && current < required) {
-    push('block', `Node 版本过低：需要 >= ${required}，当前 ${process.versions.node}`,
-      '项目 engines 声明的版本比当前运行时高', '切到满足要求的 Node 再跑（多版本机器上常见）')
-  } else if (required !== undefined) {
-    push('ok', `Node 版本满足要求（>= ${required}，当前 ${process.versions.node}）`)
+    push('block', `Node 版本过低：需要 >= ${required}，当前 ${process.versions.node}`, '项目 engines 声明的版本比当前运行时高', '切到满足要求的 Node 再跑')
   } else {
-    push('ok', `Node 版本 ${process.versions.node}（项目未声明 engines，跳过校验）`)
+    push('ok', `Node 版本 ${process.versions.node}${required !== undefined ? `（要求 >= ${required}）` : '（项目未声明 engines）'}`)
   }
 
-  // 3. 路径长度：Windows 260 字符上限，构建输出会再叠加几十层
-  const LONG_LIMIT = 120
-  if (process.platform === 'win32' && projectRoot.length > LONG_LIMIT) {
-    push('warn', `项目路径偏长（${projectRoot.length} 字符，阈值 ${LONG_LIMIT}）`,
-      '构建输出会在此基础上继续叠加，容易触发 Windows 260 字符上限',
-      '用 --build-root-var / --build-root-path 把构建输出指到短路径（如 C:\\build）')
+  if (process.platform === 'win32' && config.projectRoot.length > 120) {
+    push('warn', `项目路径偏长（${config.projectRoot.length} 字符）`, '构建输出会继续叠加路径，容易触发 Windows 260 字符上限', '用 --build-root-var / --build-root-path 把构建输出指到短路径')
   } else {
-    push('ok', `项目路径长度 ${projectRoot.length} 字符，安全`)
+    push('ok', `项目路径长度 ${config.projectRoot.length} 字符`)
   }
 
-  // 4. 磁盘空间（构建中间产物通常是产物的 2 倍）
   try {
-    const drive = projectRoot.slice(0, 2)
-    const out = execFileSync('powershell', ['-NoProfile', '-Command',
-      `(Get-PSDrive ${drive[0]}).Free`], { encoding: 'utf8' }).trim()
+    const drive = config.projectRoot.slice(0, 2)
+    const out = execFileSync('powershell', ['-NoProfile', '-Command', `(Get-PSDrive ${drive[0]}).Free`], { encoding: 'utf8' }).trim()
     const freeGb = Number(out) / 1024 ** 3
     if (Number.isFinite(freeGb)) {
       if (freeGb < 5) push('block', `磁盘可用空间不足：${freeGb.toFixed(1)} GB`, `${drive} 剩余空间`, '至少留 10 GB')
@@ -95,16 +83,14 @@ function main() {
     push('warn', '读不到磁盘可用空间', 'PowerShell 调用失败', '手动确认剩余空间 > 15 GB')
   }
 
-  // 5. 国内镜像（只提示，不修改）
   const mirrors = [
     ['ELECTRON_MIRROR', 'Electron 二进制镜像', 'https://npmmirror.com/mirrors/electron/'],
     ['npm_config_registry', 'npm 源', 'https://registry.npmmirror.com'],
   ]
   for (const [name, label, example] of mirrors) {
-    const value = process.env[name]
-    if (value === undefined || value === '') {
-      push('warn', `${label}未设置（${name}）`, '默认会走境外源，国内大概率超时',
-        `设 ${name} 指向国内镜像，例如 ${example}`)
+    const value = process.env[name] || config.env[name]
+    if (!value) {
+      push('warn', `${label}未设置（${name}）`, '默认会走境外源，国内大概率超时', `设 ${name} 指向国内镜像，例如 ${example}`)
     } else if (/npmmirror|taobao|aliyun|cnpm|huaweicloud|tencent/iu.test(value)) {
       push('ok', `${label}已是国内源：${value}`)
     } else {
@@ -112,94 +98,67 @@ function main() {
     }
   }
 
-  // 6. 包管理器与 tsx
-  //    Windows 上 pnpm 是 .cmd，直接 execFile 找不到；优先用 pnpm.cjs + 当前 node 执行，
-  //    既避开 shell 告警，也没有参数转义问题。
-  const win = process.platform === 'win32'
-  const pnpmEntry = win
-    ? join(dirname(process.execPath), 'node_modules', 'pnpm', 'bin', 'pnpm.cjs')
-    : undefined
-  const pnpmProbe = pnpmEntry !== undefined && existsSync(pnpmEntry)
-    ? { cmd: process.execPath, args: [pnpmEntry, '--version'] }
-    : { cmd: win ? 'pnpm.cmd' : 'pnpm', args: ['--version'] }
   try {
-    const v = execFileSync(pnpmProbe.cmd, pnpmProbe.args, {
-      encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], shell: pnpmProbe.cmd === 'pnpm.cmd',
-    }).trim()
-    push('ok', `包管理器 pnpm 可用（${v}）`)
+    const { command, prefix } = packageManagerCommand(config.packageManager)
+    const version = execFileSync(command, [...prefix, '--version'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }).trim()
+    push('ok', `包管理器 ${config.packageManager} 可用（${version}）`)
   } catch {
-    push('block', '包管理器 pnpm 不在 PATH 里', '命令执行失败', '安装 pnpm 并确认在 PATH 中')
-  }
-  try {
-    const v = execFileSync('node', ['--version'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
-    push('ok', `Node 可用（${v}）`)
-  } catch {
-    push('block', 'Node 不在 PATH 里', '命令执行失败', '安装 Node 并确认在 PATH 中')
+    push('block', `包管理器 ${config.packageManager} 不可用`, '命令执行失败', `安装 ${config.packageManager} 并确认在 PATH 中`)
   }
 
-  // 7. 构建脚本是否存在
-  const desktopPkg = readJson(join(desktopDir, 'package.json'))
-  const scripts = desktopPkg?.scripts ?? {}
-  const wanted = ['package', 'package:dir']
-  const found = wanted.filter(name => typeof scripts[name] === 'string')
-  if (found.length === 0) {
-    push('warn', '桌面端子目录没有 package / package:dir 脚本', Object.keys(scripts).join(', ').slice(0, 200),
-      '确认 --script 要传的脚本名')
+  push('ok', `构建器识别为 ${config.builder}`)
+  if (config.builder !== 'tauri') {
+    const scripts = desktopPkg?.scripts || {}
+    if (typeof scripts[config.script] === 'string') push('ok', `打包脚本存在：${config.script}`)
+    else push('warn', `桌面端没有 ${config.script} 脚本`, Object.keys(scripts).join(', ').slice(0, 200), '用 --script 指定真实脚本名')
   } else {
-    push('ok', `可用打包脚本：${found.join(' / ')}`)
+    push('ok', 'Tauri 项目将走 tauri build')
   }
 
-  // 8. 上次构建残留（可能触发批量删除拦截）
-  const buildRoot = join(desktopDir, '.desktop-build')
-  if (existsSync(buildRoot)) {
-    let count = 0
-    try {
-      const walk = (dir) => {
-        for (const entry of readdirSyncSafe(dir)) {
-          count++
-          if (count > 5000) return
-          const full = join(dir, entry)
-          try { if (statSync(full).isDirectory()) walk(full) } catch { /* 忽略 */ }
-        }
-      }
-      walk(buildRoot)
-      if (count > 50) {
-        push('warn', `上次构建残留 ${count}+ 个条目（${buildRoot}）`,
-          '构建开始前会清空这些目录，条目过多可能被安全策略拦截',
-          '用 package.mjs 的 --park-dir 先把它们挪走，或手动清理')
-      } else {
-        push('ok', '构建残留很少，不会触发批量删除拦截')
-      }
-    } catch {
-      push('ok', '构建目录存在（未能统计条目数）')
-    }
+  const targetPlatform = config.target.split('-')[0]
+  if (targetPlatform !== platformToken()) {
+    push('warn', `目标平台 ${config.target} 与当前平台 ${platformToken()} 不同`, '本机只能做有限交叉构建，完整产物通常需要对应平台的 CI runner', '在 GitHub Actions 矩阵或目标系统上构建')
   } else {
-    push('ok', '首次构建（无残留）')
+    push('ok', `目标平台匹配：${config.target}`)
   }
 
-  // 输出
+  const artifactParent = config.artifactDir
+  push('ok', `预期产物目录：${artifactParent}`)
+  if (config.buildRootVar) push('ok', `短路径变量通过安全校验：${config.buildRootVar}`)
+
+  const residualCandidates = [
+    join(config.projectRoot, 'apps', 'web', 'dist'),
+    join(config.desktopDir, '.desktop-build', 'targets', config.target, 'runtime'),
+    join(config.desktopDir, '.desktop-build', 'targets', config.target, 'packed'),
+  ]
+  for (const dir of residualCandidates) {
+    if (!existsSync(dir)) continue
+    const count = countEntries(dir)
+    if (count > 50) push('warn', `构建残留 ${count}+ 个条目`, dir, 'package.mjs 会先挪到暂存区；也可手动清理')
+    else push('ok', `构建残留很少：${dir}`)
+  }
+
+  return finish()
+}
+
+function finish() {
   const icon = { ok: '✓', warn: '!', block: '✗' }
   console.log('='.repeat(72))
   console.log('打包环境体检')
   console.log('='.repeat(72))
-  for (const r of results) {
-    console.log(`${icon[r.level]} ${r.title}`)
-    if (r.level !== 'ok' && r.detail) console.log(`    现象：${r.detail}`)
-    if (r.level !== 'ok' && r.fix) console.log(`    处理：${r.fix}`)
+  for (const result of results) {
+    console.log(`${icon[result.level]} ${result.title}`)
+    if (result.level !== 'ok' && result.detail) console.log(`    现象：${result.detail}`)
+    if (result.level !== 'ok' && result.fix) console.log(`    处理：${result.fix}`)
   }
-  const blocks = results.filter(r => r.level === 'block').length
-  const warns = results.filter(r => r.level === 'warn').length
+  const blocks = results.filter((result) => result.level === 'block').length
+  const warns = results.filter((result) => result.level === 'warn').length
   console.log('-'.repeat(72))
-  console.log(`阻塞 ${blocks} 项 / 警告 ${warns} 项 / 通过 ${results.filter(r => r.level === 'ok').length} 项`)
+  console.log(`阻塞 ${blocks} 项 / 警告 ${warns} 项 / 通过 ${results.filter((result) => result.level === 'ok').length} 项`)
   if (blocks > 0) { console.log('结论：先修阻塞项再打包'); return 1 }
   if (warns > 0) { console.log('结论：可以打，但建议先处理警告'); return 2 }
   console.log('结论：环境就绪，可以打包')
   return 0
-}
-
-/** readdirSync 的安全包装：目录读不到时返回空数组，不抛。 */
-function readdirSyncSafe(dir) {
-  try { return readdirSync(dir) } catch { return [] }
 }
 
 process.exitCode = main()

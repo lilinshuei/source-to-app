@@ -2,9 +2,9 @@
 name: source-to-app
 display_name: 把源码变成能双击用的程序
 display_name_en: From Source Code to a Double-Click App
-description: 把 Electron / Node 桌面项目的源码打包成可分发目录或安装程序，自动处理国内镜像、长路径、构建缓存清理、产物校验等环境坑。当用户说打包、出包、构建 exe、生成安装包、发布桌面版、打包失败排障、确认包里有没有某个文件时使用。
-description_zh: 一条命令把桌面项目源码变成别人能双击运行的程序，自动绕开国内网络、Windows 长路径、构建清理被拦这些坑，并在打完包后真去检查包里到底有什么。
-description_en: Turn a desktop project's source code into a double-clickable app in one command, automatically handling mirror configuration, Windows long-path limits, build-cache cleanup blocks, and post-build artifact verification.
+description: 把 Electron / Electron Forge / Tauri 桌面项目的源码打包成可分发目录或安装程序，自动处理国内镜像、长路径、构建缓存清理、产物校验、启动冒烟、体积分析、证据清单、SBOM、签名与客户交付包。当用户说打包、出包、构建 exe、生成安装包、发布桌面版、打包失败排障、确认包里有没有某个文件、检查包能不能启动、做 SBOM 或签名时使用。
+description_zh: 一条命令把桌面项目源码变成别人能双击运行的程序，自动绕开国内网络、Windows 长路径、构建清理被拦这些坑，并给出证据清单、体积报告、启动冒烟、SBOM、签名和客户交付包。
+description_en: Turn Electron, Electron Forge or Tauri source into a double-clickable desktop app, with mirror and long-path healing, artifact manifests, size reports, launch smoke tests, SBOM, signing and customer delivery bundles.
 examples_zh:
   - "帮我把这个桌面应用打包一下，出个能直接跑的版本"
   - "打包又失败了，报 fetch failed，怎么回事"
@@ -13,7 +13,7 @@ examples_en:
   - "Package this desktop app into something I can hand to someone"
   - "The build keeps failing with fetch failed — what's wrong?"
   - "Check whether the model file actually made it into the build"
-version: 1.0.0
+version: 2.0.0
 author: "lilinshuei"
 ---
 
@@ -89,7 +89,11 @@ author: "lilinshuei"
 | **一条命令跑完** | 预检 → 配置 → 构建 → 打包，中间不用盯着 |
 | **失败说人话** | 不是甩一堆堆栈，是告诉你"这是哪一类问题、改哪个设置、重跑哪条命令" |
 | **产物校验** | 不看"命令没报错"就算完，而是真去查：文件数、体积、关键文件在不在、包里的代码是不是新的 |
-| **安全可回退** | 挪走的目录一律进暂存区不直接删；关安全开关只限定在构建子进程内 |
+| **证据清单** | 记录 Git commit、lockfile 哈希、工具版本、目标平台、每个产物的 SHA-256、冒烟结果与签名状态 |
+| **体积报告** | 按顶层目录、扩展名、最大文件和重复文件拆开统计，直接告诉你能砍哪里 |
+| **启动冒烟** | 在隔离临时配置目录里真正启动程序，检查是否存活、是否立即崩溃、日志是否致命 |
+| **发布闭环** | 按需生成 CycloneDX SBOM、SLSA 风格 provenance、签名报告、更新元数据校验和客户交付包 |
+| **安全可回退** | 挪走的目录进暂存区不直接删；失败自动回滚；关安全开关只限定在构建子进程内 |
 
 ## 怎么用
 
@@ -151,6 +155,70 @@ node <技能目录>/scripts/verify-artifact.mjs \
 | `--build-root-path` | 上面那个变量要指向的短路径 | 不设 |
 | `--park-dir` | 待清缓存临时挪到哪（**必须与项目同盘**） | `<项目根>/.packaging-parked` |
 
+## 配置文件（推荐）
+
+在项目根或桌面端目录放 `.source-to-app.json`，可从 `.source-to-app.example.json` 复制。命令行参数优先于配置文件。
+
+```json
+{
+  "desktopDir": "apps/desktop",
+  "packageManager": "auto",
+  "builder": "auto",
+  "script": "package",
+  "mode": "dir",
+  "targets": ["win-x64"],
+  "targetStyle": "positional",
+  "unsigned": true,
+  "expectedFiles": ["resources/app.asar"],
+  "expectInAsar": ["new-build-marker"],
+  "smoke": {
+    "enabled": true,
+    "executable": "",
+    "args": ["--smoke-test"],
+    "timeoutMs": 10000,
+    "expectAlive": true,
+    "isolateProfile": true
+  },
+  "size": { "topN": 20, "warnMb": 500, "maxMb": 2000 },
+  "rollbackOnFailure": true
+}
+```
+
+`packageManager` 支持 `auto / npm / pnpm / yarn`；`builder` 支持 `auto / electron-builder / electron-forge / tauri / generic`。`targetStyle=flags` 使用 `--win --x64` 这类参数，默认 `positional` 保持旧项目兼容。
+
+## 2.0 发布管线
+
+一条命令完成「构建 → 验货 → 冒烟 → 证据 → 发布包」：
+
+```bash
+node <技能目录>/scripts/package.mjs \
+  --project-root <项目根> \
+  --target win-x64 \
+  --sbom \
+  --provenance \
+  --updates \
+  --delivery
+```
+
+常用开关：
+
+| 开关 | 作用 |
+|---|---|
+| `--sbom` | 生成 CycloneDX SBOM；npm 项目优先用 `npm sbom`，pnpm 用依赖树转换 |
+| `--sign` / `--dry-run-sign` | 启用签名或只打印签名计划；证书与口令只从环境变量读取 |
+| `--provenance` | 生成 SLSA 风格 provenance，记录源码、材料和产物哈希 |
+| `--updates` | 校验 `latest.yml / latest-mac.yml / latest-linux.yml / latest.json` |
+| `--delivery` | 打包产物、manifest、SBOM、provenance、签名报告、更新元数据和 `SHA256SUMS.txt` |
+| `--no-smoke` | 关闭启动冒烟（不推荐用于正式发布） |
+
+报告默认写入 `<项目根>/.source-to-app-reports/`，不会混进产物目录。
+
+## 多平台与 Tauri
+
+目标支持 `win-x64`、`win-arm64`、`mac-x64`、`mac-arm64`、`mac-universal`、`linux-x64`、`linux-arm64`。跨平台构建优先放 CI 矩阵，完整 macOS 签名/公证需要 macOS runner。
+
+Tauri 项目会自动识别 `src-tauri/`，把 target 映射为 Rust target triple；也支持显式 `--builder tauri`。CI 矩阵示例见 `references/ci-matrix.md`。
+
 ## 出安装程序还是给文件夹
 
 | 产物体积 | 建议 | 原因 |
@@ -183,12 +251,25 @@ node <技能目录>/scripts/verify-artifact.mjs \
 3. 下载一律**优先国内官方镜像**；必须走外网时先说明，下载后**用哈希或数字签名校验**。
 4. 关闭任何安全开关（如批量删除保护）**只限定在构建子进程内**，不改用户环境变量、不写注册表，并且**必须告知用户**。
 5. 不在产物里写入任何凭据、令牌、内部地址。
+6. `--build-root-var` 只接受安全变量名，`NODE_OPTIONS`、`PATH`、`HOME` 等执行环境关键变量禁止覆盖。
+7. 短路径必须是指向构建目录的 junction；已存在但不是 junction 或指向别处时直接失败。
+8. 签名证书、密码、Apple ID 凭证只从环境变量或 CI Secret 读取，不写进配置文件、日志或 manifest。
 
 ## 文件说明
 
 | 文件 | 用途 |
 |---|---|
-| `scripts/preflight.mjs` | 环境体检：Node 版本、磁盘、路径长度、镜像变量、包管理器、构建残留 |
-| `scripts/package.mjs` | 主流程：配镜像 → 短路径跳板 → 挪缓存 → 构建 → 失败翻译 |
-| `scripts/verify-artifact.mjs` | 产物校验：文件数、体积、新鲜度、关键文件、包内代码版本 |
-| `references/pitfalls.md` | 全部坑的症状、根因、确认方式、修复步骤、耗时参考 |
+| `scripts/preflight.mjs` | 环境体检：Node、磁盘、路径、镜像、包管理器、构建器、目标平台、残留 |
+| `scripts/package.mjs` | 主流程：配置 → 镜像 → 短路径 → 暂存/回滚 → 构建 → 冒烟 → 证据 → 发布包 |
+| `scripts/verify-artifact.mjs` | 产物校验：关键文件、ASAR 新鲜度、manifest 哈希、体积报告 |
+| `scripts/config.mjs` | 配置加载、包管理器/构建器/目标识别、环境变量白名单 |
+| `scripts/manifest.mjs` | 构建证据清单与 SHA-256 校验 |
+| `scripts/size-report.mjs` | 目录、扩展名、最大文件、重复文件分析 |
+| `scripts/smoke-test.mjs` | 隔离环境启动冒烟与日志采集 |
+| `scripts/sbom.mjs` | CycloneDX SBOM 生成 |
+| `scripts/sign-artifact.mjs` | Windows / macOS 签名、验证与 dry-run |
+| `scripts/provenance.mjs` | SLSA 风格 provenance |
+| `scripts/update-metadata.mjs` | electron-updater / Tauri 更新元数据校验 |
+| `scripts/delivery-package.mjs` | 客户交付包与 SHA256SUMS |
+| `references/pitfalls.md` | 常见坑的症状、根因、确认与修复 |
+| `references/ci-matrix.md` | 多平台 CI、签名与 provenance 示例 |

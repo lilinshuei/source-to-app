@@ -294,3 +294,99 @@ node verify-artifact.mjs --artifact <产物目录> \
 | 安装程序生成 | 5–15 分钟 |
 
 超过表中上限 2 倍还没动静，大概率是网络卡住或撞上删除保护。
+
+---
+
+## 十、启动冒烟失败
+
+### 症状
+
+`package.mjs` 报「启动冒烟失败」，或程序刚启动就退出。
+
+### 根因
+
+- 缺少 VC++ / WebView2 等运行库。
+- 配置目录权限不对，或程序拒绝在隔离的 `USERPROFILE` / `APPDATA` 下运行。
+- 首次启动向导阻塞，程序没有进入主界面。
+- 程序是 CLI 工具，运行完正常退出，但配置成了 `expectAlive=true`。
+
+### 怎么修
+
+- 看 `.source-to-app-reports/<target>-smoke.json` 里的 `stdoutTail` / `stderrTail`。
+- 如果程序需要真实用户目录，设 `smoke.isolateProfile=false`，但只在可信机器上这样做。
+- 如果程序会正常退出，设 `smoke.expectExit=0`，不要用 `expectAlive`。
+- 如果应用支持确定性自检，传 `smoke.args=["--smoke-test"]`。
+
+---
+
+## 十一、manifest 校验失败
+
+### 症状
+
+`verify-artifact.mjs --manifest ...` 报 sha256 mismatch、missing file 或 unexpected file。
+
+### 根因
+
+- 产物在 manifest 生成后又被签名、压缩或修改。
+- 验证的不是同一个目录。
+- 构建过程把日志、缓存或临时文件写进了产物目录。
+
+### 怎么修
+
+- 签名放在 manifest 之前，确保 manifest 记录最终产物。
+- 用 `package.mjs` 生成交付包，不要把 `.source-to-app-reports/` 放进产物目录。
+- 如果确实需要重新生成证据，重跑 `package.mjs`，不要手工改 manifest。
+
+---
+
+## 十二、SBOM 只有声明依赖
+
+### 症状
+
+SBOM 报告出现 `declared-only` 或 `Using declared dependencies only`。
+
+### 根因
+
+没有可用 lockfile，或当前包管理器不支持完整依赖树导出。
+
+### 怎么修
+
+- npm 项目保留 `package-lock.json`，优先使用 `npm sbom`。
+- pnpm 项目先 `pnpm install`，再运行 `pnpm list --json --depth Infinity`。
+- 对客户交付前，确认 SBOM 组件数与实际安装依赖规模相符。
+
+---
+
+## 十三、签名 dry-run 与真实签名
+
+### 症状
+
+`--dry-run-sign` 通过，但 `--sign` 失败。
+
+### 根因
+
+dry-run 只验证目标文件和命令规划，不检查证书、密码、时间戳服务或 Apple 公证凭据。
+
+### 怎么修
+
+- Windows：确认 `WINDOWS_SIGNING_PASSWORD` 和 `signing.windows.certificateFile`。
+- macOS：确认 `APPLE_SIGNING_IDENTITY`，需要公证时再配置 Apple ID / app-specific password / team ID。
+- 在对应平台的 CI runner 上跑一次真实签名，不要把 dry-run 当成签名成功。
+
+---
+
+## 十四、Tauri target 或 bundle 不符合预期
+
+### 症状
+
+Tauri 构建成功，但产物目录或 bundle 类型不对。
+
+### 根因
+
+target triple 映射、`--no-bundle` 或 Tauri bundle 配置与预期不一致。
+
+### 怎么修
+
+- 用 `--builder tauri` 显式指定构建器。
+- `--mode dir` 会传 `--no-bundle`；要 dmg / msi / AppImage 用 `--mode installer`。
+- 检查 `src-tauri/tauri.conf.json` 的 bundle 配置和 target triple。
