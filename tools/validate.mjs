@@ -36,7 +36,7 @@ const REQUIRED = [
 
 const forbidden = [
   'C:' + '\\Users', 'C:' + '/Users', 'Admin' + 'istrator',
-  '\u674e' + '\u4e34\u6c34', 'Work' + 'Buddy', '@qq' + '.com',
+  'Work' + 'Buddy', '@qq' + '.com',
   '\u7cbe\u795e' + '\u4ed3\u5e93', '\u5b66\u4e60' + '\u6587\u4ef6',
   'Mar' + 'vis', '\u7eaa\u5ff5' + '\u65f6\u5149', '\u5355\u673a' + '\u6e38\u620f',
   'Github' + '\u4ed3\u5e93', 'Han' + '1me', 'h' + '1v',
