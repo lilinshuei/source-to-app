@@ -1,58 +1,60 @@
 <div align="center">
 
-<img src="assets/banner.svg" alt="source-to-app · 源码打包" width="100%">
+<img src="assets/banner.svg" alt="source-to-app · desktop packaging" width="100%">
 
-<h1>source-to-app · 源码打包</h1>
+<h1>source-to-app · Desktop Packaging</h1>
 
-<p><b>源码到双击即用，只差这一条命令。</b></p>
+<p><b>From source code to double-click ready — one command away.</b></p>
 
-<p>Electron / Node 桌面项目打包：自动处理镜像、长路径、缓存清理，并在打完包后真去检查包里有什么。</p>
+<p>Electron / Node desktop packaging: mirrors, long paths and cache cleanup handled, then a real inspection of what actually made it into the build.</p>
 
 [![validate](https://github.com/lilinshuei/source-to-app/actions/workflows/validate.yml/badge.svg)](https://github.com/lilinshuei/source-to-app/actions/workflows/validate.yml)
 [![License](https://img.shields.io/badge/license-MIT-2ea44f?style=flat-square)](LICENSE)
 [![npm](https://img.shields.io/npm/v/source-to-app?style=flat-square)](https://www.npmjs.com/package/source-to-app)
 [![dsh-plugin](https://img.shields.io/badge/topic-dsh--plugin-1f6feb?style=flat-square)](https://github.com/topics/dsh-plugin)
-[![Runtime deps](https://img.shields.io/badge/runtime%20deps-0-lightgrey?style=flat-square)](#环境要求)
+[![Runtime deps](https://img.shields.io/badge/runtime%20deps-0-lightgrey?style=flat-square)](#requirements)
+
+[English](README.md) · [简体中文](README.zh-CN.md)
 
 </div>
 
 ---
 
-## 它解决什么问题
+## The problem
 
-开发时 npm run dev 一切正常，不代表别人双击就能用。把仓库交给不懂技术的人，中间隔着镜像下载、Windows 260 字符路径、构建清缓存被拦、关键文件静默漏打这些坑。
+`npm run dev` working on your machine does not mean someone else can double-click the app. Hand the repo to a non-technical person and the gap is mirrors, the 260-character Windows path limit, antivirus blocking cache cleanup, and key files silently missing from the package.
 
-这个 Skill 把这段路拆成三步：10 秒体检、一条命令打包、打完真去验货。它不看“命令没报错”就宣布成功，而是检查文件数、体积、关键文件在不在、包里的代码是不是新的。
+This skill splits the journey into three steps: a 10-second preflight, one command to package, and a real inspection of the artifact. It does not declare success because the command exited 0 — it checks file count, size, required files, and whether the code inside `app.asar` is actually fresh.
 
-## 你会得到什么
+## What you get
 
-- **10 秒体检** — Node 版本、磁盘、路径长度、镜像、包管理器、上次残留，开打前先暴露问题。
-- **自动处理环境坑** — 国内镜像、长路径跳板、缓存清理被拦，都有对应处理，不用手记环境变量。
-- **一条命令打包** — 预检 → 配置 → 构建 → 打包，中间不用盯。
-- **产物真校验** — 文件数、总体积、关键文件是否存在、app.asar 里的代码是否新鲜。
-- **安全可回退** — 挪走的目录进暂存区而不是直接删；安全开关只限定在构建子进程内。
+- **10-second preflight** — Node version, disk space, path length, mirrors, package manager and leftovers from the last build, surfaced before you start.
+- **Environment pitfalls handled** — regional mirrors, long-path workarounds and blocked cache cleanup each have a fix; no need to memorize environment variables.
+- **One packaging command** — preflight → configure → build → package, without babysitting.
+- **Real artifact checks** — file count, total size, required files present, and code inside `app.asar` genuinely fresh.
+- **Safe and reversible** — moved directories go to a staging area instead of being deleted; safety switches are scoped to the build subprocess.
 
-## 安装
+## Install
 
-### npm 一行安装（推荐）
+### One-line npm install (recommended)
 
 ```powershell
 dsh plugin --profile web add source-to-app
 ```
 
-在 DSH 桌面端的「添加插件」窗口里，只填包名 `source-to-app`，不要粘贴整条命令。
+In the DSH desktop "Add plugin" dialog, enter only the package name `source-to-app` — do not paste the whole command.
 
-包已发布到 npm registry，命令最短，也不依赖 GitHub 访问。桌面端把 `web` 换成 `desktop`；装完重启 DSH，新会话即可调用。
+The package is published to the npm registry: shortest command, no GitHub access required. Use `--profile desktop` for the desktop app; restart DSH after installing.
 
-### 从 GitHub 安装
+### Install from GitHub
 
 ```powershell
 dsh plugin --profile web add github:lilinshuei/source-to-app
 ```
 
-想跟最新提交，或 npm 拉取不畅时用这条。
+Use this to track the latest commit, or when npm is slow.
 
-### 手动安装
+### Manual install
 
 ```bash
 git clone https://github.com/lilinshuei/source-to-app.git
@@ -60,51 +62,51 @@ mkdir -p ~/.dsh/skills
 cp -r source-to-app ~/.dsh/skills/
 ```
 
-最终路径是 `~/.dsh/skills/source-to-app/SKILL.md`。仓库根目录就是 Skill 本体，不用再找子目录。
+The final path is `~/.dsh/skills/source-to-app/SKILL.md`. The repo root is the skill itself; there is no subdirectory to hunt for.
 
-## 快速上手
+## Quick start
 
-### 1. 先体检
-
-```bash
-node scripts/preflight.mjs --project-root <项目根>
-```
-
-✓ 通过 / ! 警告 / ✗ 阻塞；10 秒内知道能不能开打。
-
-### 2. 再打包
+### 1. Preflight
 
 ```bash
-node scripts/package.mjs --project-root <项目根> --desktop-dir apps/desktop --mode dir
+node scripts/preflight.mjs --project-root <project-root>
 ```
 
-给内部测试用 dir；给客户再按体积决定是否做安装程序。
+✓ pass / ! warning / ✗ blocker — know within 10 seconds whether you can build.
 
-### 3. 最后验货
+### 2. Package
 
 ```bash
-node scripts/verify-artifact.mjs --artifact <产物目录> --expect resources/模型文件.bin
+node scripts/package.mjs --project-root <project-root> --desktop-dir apps/desktop --mode dir
 ```
 
-不要只看退出码；关键文件与代码新鲜度都要查。
+Use `dir` for internal testing; for customers, decide on an installer based on size.
 
-## 能力边界
+### 3. Verify
 
-- 它不会修复项目本身的业务代码错误，只处理打包链路上的环境与配置问题。
-- 超过 2GB 的安装包不建议用 NSIS；脚本会提示，但方案要你拍板。
-- 不提供代码签名证书，也不绕过 SmartScreen。
-- 请只打包自己拥有或已获授权的项目与素材。
+```bash
+node scripts/verify-artifact.mjs --artifact <artifact-dir> --expect resources/model.bin
+```
 
-## 环境要求
+Do not trust the exit code alone — check required files and code freshness.
 
-| 项 | 要求 |
+## Limits
+
+- It does not fix bugs in your application; it only handles environment and configuration issues in the packaging chain.
+- NSIS is not recommended for installers over 2 GB; the script warns, but the decision is yours.
+- It does not provide code-signing certificates and does not bypass SmartScreen.
+- Only package projects and assets you own or are authorized to use.
+
+## Requirements
+
+| Item | Requirement |
 |---|---|
-| 运行环境 | Node.js ≥ 18 |
-| 项目类型 | Electron / Node 桌面项目 |
-| 操作系统 | Windows 优先；其他平台按脚本文档调整 |
-| 签名证书 | 不内置；需要签名时自行提供 |
+| Runtime | Node.js ≥ 18 |
+| Project type | Electron / Node desktop |
+| OS | Windows first; other platforms may need script adjustments |
+| Signing certificate | Not bundled; bring your own if you need signing |
 
-## 仓库里有什么
+## What's in the repo
 
 ```
 source-to-app/
@@ -112,38 +114,38 @@ source-to-app/
 ├── scripts/package.mjs
 ├── scripts/verify-artifact.mjs
 ├── references/pitfalls.md
-├── lib/index.js          # DSH 插件适配层（零依赖）
-├── cordis.patch.yml      # DSH 挂载声明
-├── tools/                # 仓库自检 + 适配层冒烟测试
+├── lib/index.js          # DSH plugin adapter (zero dependencies)
+├── cordis.patch.yml      # DSH mount declaration
+├── tools/                # repo self-checks + adapter smoke test
 └── README.md
 ```
 
-- scripts/preflight.mjs — 开打前环境体检
-- scripts/package.mjs — 镜像、长路径、缓存与构建编排
-- scripts/verify-artifact.mjs — 产物文件、体积与代码新鲜度校验
-- references/pitfalls.md — 按报错症状查原因与处理
+- scripts/preflight.mjs — environment check before building
+- scripts/package.mjs — mirrors, long paths, cache and build orchestration
+- scripts/verify-artifact.mjs — file, size and code-freshness checks
+- references/pitfalls.md — look up a symptom, find the cause and the fix
 
-## 安全与隐私
+## Security & privacy
 
-- **零遥测**：不上报使用数据、不内置统计、不访问外部接口。
-- **本地执行**：所有处理都在你的机器上完成；需要联网时只发生在你自己执行的包管理器或下载命令里。
-- **不删文件**：仓库脚本以“只新增、不删除”为约束；需要清理时会先说明并留回退路径。
-- **无凭据**：仓库不包含账号、令牌、Cookie 或本机绝对路径。发现问题请按 [SECURITY.md](SECURITY.md) 私下报告。
+- **Zero telemetry** — no usage reporting, no analytics, no external calls.
+- **Local execution** — everything runs on your machine; network access only happens inside package managers or download commands you run yourself.
+- **No file deletion** — scripts follow a "add only, never delete" rule; when cleanup is needed, they explain first and leave a rollback path.
+- **No credentials** — the repo contains no accounts, tokens, cookies or absolute local paths. Report issues privately via [SECURITY.md](SECURITY.md).
 
-## 同系列 Skill
+## More skills in this series
 
-| Skill | 一句话 |
+| Skill | One line |
 |---|---|
-| **[novel-atlas](https://github.com/lilinshuei/novel-atlas)** | 把一本小说，变成一座可以走进去的世界。 |
-| **[pc-privacy-shield](https://github.com/lilinshuei/pc-privacy-shield)** | 你的屏幕看得见，别人的截屏看不见。 |
-| **[blank-workbench](https://github.com/lilinshuei/blank-workbench)** | 一句话，得到一个能直接干活的工作台。 |
-| **[task-complete-chime](https://github.com/lilinshuei/task-complete-chime)** | 任务跑完了，别再盯着屏幕等。 |
-| **[phone-media-transfer-android-app](https://github.com/lilinshuei/phone-media-transfer-android-app)** | App 说找不到文件夹？那就从电脑直接送进去。 |
+| **[novel-atlas](https://github.com/lilinshuei/novel-atlas)** | Turn a novel into a world you can walk into. |
+| **[pc-privacy-shield](https://github.com/lilinshuei/pc-privacy-shield)** | You can see your screen. Their screenshots can't. |
+| **[blank-workbench](https://github.com/lilinshuei/blank-workbench)** | One sentence, one workbench you can actually use. |
+| **[task-complete-chime](https://github.com/lilinshuei/task-complete-chime)** | Task finished? Stop staring at the screen. |
+| **[phone-media-transfer-android-app](https://github.com/lilinshuei/phone-media-transfer-android-app)** | App can't find its folder? Push the files in from your PC. |
 
 ## License
 
-MIT © 2026 lilinshuei。本 Skill 为原创设计；第三方依赖与素材在各自目录内单独标注。
+MIT © 2026 lilinshuei. Original design; third-party dependencies and assets are attributed in their own directories.
 
 ---
 
-如果它替你省下了时间，点一个 **Star**，让更多人找到它。
+If this saved you time, drop a **Star** so more people can find it.
