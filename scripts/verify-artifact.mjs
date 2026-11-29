@@ -78,15 +78,15 @@ function main() {
     if (!existsSync(full)) problems.push(`关键文件缺失：${rel}`)
   }
 
-  const asarCandidates = [
-    join(artifact, 'resources', 'app.asar'),
-    join(artifact, 'Contents', 'Resources', 'app.asar'),
-  ]
-  const asarPath = asarCandidates.find((candidate) => existsSync(candidate)) || asarCandidates[0]
+  const asarEntry = files.find((file) => file.type === 'file' && (
+    file.path === 'resources/app.asar'
+    || file.path.endsWith('/Contents/Resources/app.asar')
+  ))
+  const asarPath = asarEntry?.full || join(artifact, 'resources', 'app.asar')
   for (const needle of args.expectInAsar || []) {
     if (typeof needle !== 'string') continue
     if (!existsSync(asarPath)) {
-      problems.push(`找不到 resources/app.asar，无法校验包内代码：${needle}`)
+      problems.push(`找不到 app.asar，无法校验包内代码：${needle}`)
       continue
     }
     if (!fileIncludesString(asarPath, needle)) problems.push(`包内缺少「${needle}」——可能打的是旧代码`)

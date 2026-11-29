@@ -279,6 +279,7 @@ async function main() {
     smokeResult = await runSmokeTest({
       artifact: artifactDir,
       executable: config.smoke.executable || undefined,
+      executableNames: [desktopPkg.name, desktopPkg.productName, desktopPkg.build?.productName].filter(Boolean),
       args: config.smoke.args,
       timeoutMs: config.smoke.timeoutMs,
       expectExit: config.smoke.expectExit,

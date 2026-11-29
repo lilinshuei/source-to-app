@@ -5,14 +5,19 @@ import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { parseArgs, validateEnvName } from './config.mjs'
 
-function findExecutable(artifact) {
+function findExecutable(artifact, names = []) {
   const entries = readdirSync(artifact, { withFileTypes: true })
+  const lowered = names.filter(Boolean).map((name) => String(name).toLowerCase())
   if (process.platform === 'win32') {
-    const exe = entries.find((entry) => entry.isFile() && entry.name.toLowerCase().endsWith('.exe'))
+    const exe = entries.find((entry) => entry.isFile() && entry.name.toLowerCase().endsWith('.exe') && (
+      lowered.length === 0 || lowered.some((name) => entry.name.toLowerCase() === `${name}.exe`)
+    )) || entries.find((entry) => entry.isFile() && entry.name.toLowerCase().endsWith('.exe'))
     if (exe) return join(artifact, exe.name)
   }
   if (process.platform === 'darwin') {
-    const app = entries.find((entry) => entry.isDirectory() && entry.name.endsWith('.app'))
+    const app = entries.find((entry) => entry.isDirectory() && entry.name.endsWith('.app') && (
+      lowered.length === 0 || lowered.some((name) => entry.name.toLowerCase() === `${name}.app`)
+    )) || entries.find((entry) => entry.isDirectory() && entry.name.endsWith('.app'))
     if (app) {
       const macDir = join(artifact, app.name, 'Contents', 'MacOS')
       if (existsSync(macDir)) {
@@ -23,7 +28,10 @@ function findExecutable(artifact) {
   }
   const appImage = entries.find((entry) => entry.isFile() && entry.name.endsWith('.AppImage'))
   if (appImage) return join(artifact, appImage.name)
-  const linuxBinary = entries.find((entry) => entry.isFile() && !entry.name.includes('.'))
+  const helpers = new Set(['chrome-sandbox', 'crashpad_handler', 'libegl.so', 'libglesv2.so', 'vk_swiftshader.so', 'ffmpeg'])
+  const linuxBinary = entries.find((entry) => entry.isFile() && !entry.name.includes('.') && !helpers.has(entry.name.toLowerCase()) && (
+    lowered.length === 0 || lowered.includes(entry.name.toLowerCase())
+  )) || entries.find((entry) => entry.isFile() && !entry.name.includes('.') && !helpers.has(entry.name.toLowerCase()))
   if (linuxBinary) return join(artifact, linuxBinary.name)
   return undefined
 }
@@ -75,7 +83,7 @@ export async function runSmokeTest(options) {
   if (!existsSync(artifact)) throw new Error(`产物目录不存在：${artifact}`)
   const executable = options.executable
     ? (isAbsolute(options.executable) ? options.executable : join(artifact, options.executable))
-    : findExecutable(artifact)
+    : findExecutable(artifact, options.executableNames || [])
   if (!executable || !existsSync(executable)) {
     throw new Error(`找不到可执行文件：${executable || '(auto-detect failed)'}`)
   }
@@ -167,6 +175,7 @@ async function main() {
   const result = await runSmokeTest({
     artifact: args.artifact,
     executable: typeof args.executable === 'string' ? args.executable : undefined,
+    executableNames: typeof args['executable-name'] === 'string' ? [args['executable-name']] : [],
     args: typeof args.args === 'string' ? JSON.parse(args.args) : [],
     timeoutMs: typeof args['timeout-ms'] === 'string' ? Number(args['timeout-ms']) : 10000,
     expectExit: typeof args['expect-exit'] === 'string' ? Number(args['expect-exit']) : null,
