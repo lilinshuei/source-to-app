@@ -12,7 +12,10 @@
     "args": [],
     "timeoutMs": 15000,
     "expectExit": 0,
-    "isolateProfile": true
+    "isolateProfile": true,
+    "env": {
+      "ELECTRON_DISABLE_SANDBOX": "1"
+    }
   },
   "doctor": {
     "enabled": true,

@@ -125,4 +125,4 @@ electron-builder 默认输出到 `<desktopDir>/.source-to-app-build/<target>-<ti
 5. 体积报告
 6. 确定性启动冒烟
 
-Fixture 通过 `SMOKE_TEST=1` 触发自检并退出，不依赖图形界面。
+Fixture 通过 `SMOKE_TEST=1` 触发自检并退出，不依赖图形界面。Linux fixture 仅在 CI 冒烟环境中设置 `ELECTRON_DISABLE_SANDBOX=1`，避免 runner 上的 SUID sandbox helper 权限差异；这不是生产应用的安全建议。
