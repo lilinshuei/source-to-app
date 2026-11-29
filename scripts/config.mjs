@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -18,10 +18,12 @@ const DEFAULTS = {
   mode: 'dir',
   targets: [],
   targetStyle: 'positional',
+  buildOutputDir: '.source-to-app-build',
   unsigned: true,
   expectedFiles: [],
   expectInAsar: [],
   rollbackOnFailure: true,
+  doctor: { enabled: true, skipNetwork: true },
   sbom: { enabled: false },
   signing: {
     enabled: false,
@@ -157,17 +159,41 @@ function firstExisting(paths) {
   return paths.find((candidate) => existsSync(candidate))
 }
 
+function containsExecutable(dir, platform) {
+  let entries = []
+  try { entries = readdirSync(dir, { withFileTypes: true }) } catch { return false }
+  if (platform === 'win') return entries.some((entry) => entry.isFile() && entry.name.toLowerCase().endsWith('.exe'))
+  if (platform === 'mac') return entries.some((entry) => entry.isDirectory() && entry.name.endsWith('.app'))
+  return entries.some((entry) => entry.isFile() && (entry.name.endsWith('.AppImage') || !entry.name.includes('.')))
+}
+
+export function findPackagedRoot(base, target) {
+  if (!existsSync(base)) return base
+  const platform = target.split('-')[0]
+  const nested = [
+    join(base, 'win-unpacked'),
+    join(base, 'linux-unpacked'),
+    join(base, 'linux-arm64-unpacked'),
+    join(base, 'mac'),
+    join(base, 'mac-arm64'),
+  ]
+  for (const candidate of nested) {
+    if (existsSync(candidate) && containsExecutable(candidate, platform)) return candidate
+  }
+  let entries = []
+  try { entries = readdirSync(base, { withFileTypes: true }) } catch { return base }
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue
+    const candidate = join(base, entry.name)
+    if (containsExecutable(candidate, platform)) return candidate
+  }
+  return base
+}
+
 export function detectArtifactDir({ desktopDir, builder, target }) {
-  const candidates = []
-  if (builder === 'tauri') candidates.push(join(desktopDir, 'src-tauri', 'target', 'release', 'bundle'))
-  if (builder === 'electron-forge') candidates.push(join(desktopDir, 'out'))
-  candidates.push(
-    join(desktopDir, 'dist'),
-    join(desktopDir, '.desktop-build', 'targets', target, 'packed'),
-    join(desktopDir, '.desktop-build', 'targets', target, 'archive'),
-    join(desktopDir, 'release'),
-  )
-  return firstExisting(candidates) || candidates[0]
+  if (builder === 'tauri') return findPackagedRoot(join(desktopDir, 'src-tauri', 'target', 'release', 'bundle'), target)
+  if (builder === 'electron-forge') return findPackagedRoot(join(desktopDir, 'out'), target)
+  return findPackagedRoot(join(desktopDir, 'dist'), target)
 }
 
 function findConfigFile(projectRoot, desktopDir) {
@@ -242,6 +268,7 @@ export function loadConfig(argv = [], options = {}) {
     script: typeof args.script === 'string' ? args.script : (fileConfig.script || DEFAULTS.script),
     mode: typeof args.mode === 'string' ? args.mode : (fileConfig.mode || DEFAULTS.mode),
     targetStyle: typeof args['target-style'] === 'string' ? args['target-style'] : (fileConfig.targetStyle || DEFAULTS.targetStyle),
+    buildOutputDir: typeof args['build-output-dir'] === 'string' ? resolve(projectRoot, args['build-output-dir']) : (fileConfig.buildOutputDir ? resolve(projectRoot, fileConfig.buildOutputDir) : resolve(projectRoot, DEFAULTS.buildOutputDir)),
     target,
     targets: targets.length ? targets.map(normalizeTarget) : [target],
     unsigned: typeof args.unsigned === 'boolean' ? args.unsigned : (fileConfig.unsigned ?? DEFAULTS.unsigned),
@@ -251,11 +278,18 @@ export function loadConfig(argv = [], options = {}) {
       ? resolve(args['park-dir'])
       : fileConfig.parkDir ? resolve(projectRoot, fileConfig.parkDir) : join(projectRoot, '.packaging-parked'),
     artifactDir,
+    artifactDirSource: args.artifact || fileConfig.artifactDir ? 'explicit' : 'auto',
     expectedFiles: [...asStringArray(fileConfig.expectedFiles), ...(args.expect || []).filter((item) => typeof item === 'string')],
     expectInAsar: [...asStringArray(fileConfig.expectInAsar), ...(args.expectInAsar || []).filter((item) => typeof item === 'string')],
     rollbackOnFailure: typeof args['rollback-on-failure'] === 'boolean'
       ? args['rollback-on-failure']
       : (fileConfig.rollbackOnFailure ?? DEFAULTS.rollbackOnFailure),
+    doctor: {
+      ...DEFAULTS.doctor,
+      ...(fileConfig.doctor || {}),
+      enabled: typeof args.doctor === 'boolean' ? args.doctor : (fileConfig.doctor?.enabled ?? DEFAULTS.doctor.enabled),
+      skipNetwork: typeof args['skip-network'] === 'boolean' ? args['skip-network'] : (fileConfig.doctor?.skipNetwork ?? DEFAULTS.doctor.skipNetwork),
+    },
     sbom: {
       ...DEFAULTS.sbom,
       ...(fileConfig.sbom || {}),

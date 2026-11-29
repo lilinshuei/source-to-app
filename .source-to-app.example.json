@@ -6,6 +6,7 @@
   "mode": "dir",
   "targets": ["win-x64"],
   "targetStyle": "positional",
+  "buildOutputDir": ".source-to-app-build",
   "unsigned": true,
   "expectedFiles": ["resources/app.asar"],
   "expectInAsar": ["new-build-marker"],
@@ -27,6 +28,10 @@
     "maxMb": 2000
   },
   "rollbackOnFailure": true,
+  "doctor": {
+    "enabled": true,
+    "skipNetwork": true
+  },
   "sbom": {
     "enabled": false
   },

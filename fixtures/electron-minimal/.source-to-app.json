@@ -1,0 +1,21 @@
+{
+  "desktopDir": ".",
+  "packageManager": "npm",
+  "builder": "electron-builder",
+  "script": "package",
+  "mode": "dir",
+  "targets": ["win-x64", "mac-arm64", "linux-x64"],
+  "targetStyle": "flags",
+  "unsigned": true,
+  "smoke": {
+    "enabled": true,
+    "args": [],
+    "timeoutMs": 15000,
+    "expectExit": 0,
+    "isolateProfile": true
+  },
+  "doctor": {
+    "enabled": true,
+    "skipNetwork": true
+  }
+}

@@ -13,6 +13,10 @@ import { generateProvenance } from '../scripts/provenance.mjs'
 import { validateUpdateMetadata } from '../scripts/update-metadata.mjs'
 import { createDeliveryPackage } from '../scripts/delivery-package.mjs'
 import { signArtifact } from '../scripts/sign-artifact.mjs'
+import { classifyFailure } from '../scripts/errors.mjs'
+import { compareFingerprints } from '../scripts/fingerprint.mjs'
+import { sanitizeText } from '../scripts/diagnose.mjs'
+import { scoreBuild } from '../scripts/score.mjs'
 
 const root = mkdtempSync(join(tmpdir(), 'source-to-app-test-'))
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)))
@@ -28,6 +32,16 @@ try {
   assert.equal(normalizeTarget('mac-universal'), 'mac-universal')
   assert.equal(tauriTarget('mac-arm64'), 'aarch64-apple-darwin')
   assert.equal(tauriTarget('win-x64'), 'x86_64-pc-windows-msvc')
+  assert.equal(classifyFailure('TypeError: fetch failed').code, 'NETWORK_DOWNLOAD_FAILED')
+  assert.equal(classifyFailure('SAFE_DELETE_BULK_CONFIRM_REQUIRED').code, 'SAFE_DELETE_BLOCKED')
+  assert.equal(classifyFailure('NODE_MODULE_VERSION mismatch').code, 'NATIVE_MODULE_ABI_MISMATCH')
+  const sanitized = sanitizeText('token=sk-abcdefghijklmnopqrstuvwx email=a@example.com')
+  assert.equal(sanitized.includes('token=[REDACTED]'), true)
+  assert.equal(sanitized.includes('[REDACTED_EMAIL]'), true)
+  const drift = compareFingerprints({ nodeVersion: 'v24.0.0', platform: 'win32', arch: 'x64' }, { nodeVersion: 'v22.0.0', platform: 'win32', arch: 'x64' })
+  assert.equal(drift.summary.warnings, 1)
+  assert.equal(scoreBuild({ manifest: { files: [{}] }, doctor: { summary: { blocks: 0, warnings: 0 } }, smokeResult: { ok: true } }).score, 100)
+  assert.equal(scoreBuild({ manifest: { files: [{}] }, doctor: { summary: { blocks: 0, warnings: 0 } }, smokeResult: { ok: false } }).score < 100, true)
   assert.throws(() => validateEnvName('NODE_OPTIONS'))
   assert.throws(() => validateEnvName('BAD-NAME'))
 
@@ -116,10 +130,12 @@ try {
   writeFileSync(join(integrationDesktop, 'build.cjs'), [
     "const fs = require('node:fs');",
     "const path = require('node:path');",
-    "fs.mkdirSync(path.join('dist', 'resources'), { recursive: true });",
-    "fs.writeFileSync(path.join('dist', 'App.exe'), 'fake-exe');",
-    "fs.writeFileSync(path.join('dist', 'resources', 'app.asar'), 'new-build-marker');",
-    "fs.writeFileSync(path.join('dist', 'latest.json'), JSON.stringify({ version: '1.0.0', files: [{ url: 'App.exe', sha512: 'x' }] }));",
+    "const outputArg = process.argv.slice(2).find((arg) => arg.startsWith('--config.directories.output='));",
+    "const out = outputArg ? outputArg.slice('--config.directories.output='.length) : 'dist';",
+    "fs.mkdirSync(path.join(out, 'resources'), { recursive: true });",
+    "fs.writeFileSync(path.join(out, 'App.exe'), 'fake-exe');",
+    "fs.writeFileSync(path.join(out, 'resources', 'app.asar'), 'new-build-marker');",
+    "fs.writeFileSync(path.join(out, 'latest.json'), JSON.stringify({ version: '1.0.0', files: [{ url: 'App.exe', sha512: 'x' }] }));",
   ].join('\n'))
 
   const packaged = spawnSync(process.execPath, [
@@ -133,8 +149,13 @@ try {
     '--provenance',
     '--updates',
     '--delivery',
+    '--json',
   ], { cwd: integrationRoot, encoding: 'utf8', windowsHide: true, timeout: 120000 })
   assert.equal(packaged.status, 0, packaged.stdout + packaged.stderr)
+  const buildResult = JSON.parse(packaged.stdout)
+  assert.equal(buildResult.ok, true)
+  assert.equal(buildResult.stage, 'complete')
+  assert.equal(buildResult.score.score >= 65, true)
   const integrationManifest = join(integrationRoot, '.source-to-app-reports', 'win-x64-manifest.json')
   assert.equal(existsSync(integrationManifest), true)
   for (const name of ['win-x64-sbom.cdx.json', 'win-x64-provenance.json', 'win-x64-updates.json']) {
@@ -144,7 +165,7 @@ try {
 
   const verified = spawnSync(process.execPath, [
     join(repoRoot, 'scripts', 'verify-artifact.mjs'),
-    '--artifact', join(integrationDesktop, 'dist'),
+    '--artifact', buildResult.artifactDir,
     '--manifest', integrationManifest,
     '--expect-in-asar', 'new-build-marker',
     '--size-report',

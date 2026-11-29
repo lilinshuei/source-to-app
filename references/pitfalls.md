@@ -390,3 +390,40 @@ target triple 映射、`--no-bundle` 或 Tauri bundle 配置与预期不一致�
 - 用 `--builder tauri` 显式指定构建器。
 - `--mode dir` 会传 `--no-bundle`；要 dmg / msi / AppImage 用 `--mode installer`。
 - 检查 `src-tauri/tauri.conf.json` 的 bundle 配置和 target triple。
+
+---
+
+## 十五、EBUSY / 旧产物文件锁
+
+### 症状
+
+再次构建时报 `EBUSY: resource busy or locked`，无法删除或覆盖 `app.asar`、exe 或 dll。
+
+### 根因
+
+上次运行的程序、资源管理器预览、杀软或索引进程仍持有旧产物文件句柄。Windows 上尤其常见。
+
+### 怎么修
+
+- 2.1 起 electron-builder 默认使用 `.source-to-app-build/<target>-<timestamp>/`，不再覆盖旧 `dist`。
+- 如果显式指定了固定输出目录，先关闭占用程序，再用 `--park-dir` 暂存旧输出。
+- 查看 `<target>-failure.json`，`RESOURCE_BUSY` 会给出关闭占用、暂存输出和重试建议。
+- 不要直接关闭杀软或删除用户目录；只清理明确的构建输出。
+
+---
+
+## 十六、Agent 无法稳定读取构建结果
+
+### 症状
+
+Agent 能看懂中文日志，但自动化重试时经常误判。
+
+### 怎么修
+
+给命令加 `--json`：
+
+```bash
+node scripts/package.mjs --project-root . --target win-x64 --json
+```
+
+stdout 只包含最终 JSON；构建日志写到 stderr。Agent 应读取 `ok`、`stage`、`failure.code`、`suggestedActions` 和 `score`，不要用正则重新猜日志。

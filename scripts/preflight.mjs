@@ -11,9 +11,10 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { loadConfig, packageManagerCommand, platformToken } from './config.mjs'
+import { loadConfig, packageManagerCommand, parseArgs, platformToken } from './config.mjs'
 
 const results = []
+let jsonMode = false
 const push = (level, title, detail, fix) => results.push({ level, title, detail, fix })
 
 function readJson(path) {
@@ -43,6 +44,8 @@ function countEntries(dir, limit = 5000) {
 }
 
 function main() {
+  const args = parseArgs(process.argv.slice(2))
+  jsonMode = Boolean(args.json)
   let config
   try {
     config = loadConfig(process.argv.slice(2))
@@ -142,6 +145,19 @@ function main() {
 }
 
 function finish() {
+  const blocks = results.filter((result) => result.level === 'block').length
+  const warns = results.filter((result) => result.level === 'warn').length
+  const passed = results.filter((result) => result.level === 'ok').length
+  if (jsonMode) {
+    console.log(JSON.stringify({
+      schema: 'source-to-app/preflight/v1',
+      ok: blocks === 0,
+      status: blocks > 0 ? 'blocked' : warns > 0 ? 'warnings' : 'ready',
+      summary: { checks: results.length, blocks, warnings: warns, passed },
+      checks: results.map((result) => ({ id: result.title, status: result.level, detail: result.detail, fix: result.fix })),
+    }, null, 2))
+    return blocks > 0 ? 1 : warns > 0 ? 2 : 0
+  }
   const icon = { ok: '✓', warn: '!', block: '✗' }
   console.log('='.repeat(72))
   console.log('打包环境体检')
@@ -151,10 +167,8 @@ function finish() {
     if (result.level !== 'ok' && result.detail) console.log(`    现象：${result.detail}`)
     if (result.level !== 'ok' && result.fix) console.log(`    处理：${result.fix}`)
   }
-  const blocks = results.filter((result) => result.level === 'block').length
-  const warns = results.filter((result) => result.level === 'warn').length
   console.log('-'.repeat(72))
-  console.log(`阻塞 ${blocks} 项 / 警告 ${warns} 项 / 通过 ${results.filter((result) => result.level === 'ok').length} 项`)
+  console.log(`阻塞 ${blocks} 项 / 警告 ${warns} 项 / 通过 ${passed} 项`)
   if (blocks > 0) { console.log('结论：先修阻塞项再打包'); return 1 }
   if (warns > 0) { console.log('结论：可以打，但建议先处理警告'); return 2 }
   console.log('结论：环境就绪，可以打包')

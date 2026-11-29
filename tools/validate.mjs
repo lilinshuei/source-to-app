@@ -28,10 +28,20 @@ const REQUIRED = [
   "scripts/sign-artifact.mjs",
   "scripts/update-metadata.mjs",
   "scripts/delivery-package.mjs",
+  "scripts/errors.mjs",
+  "scripts/doctor.mjs",
+  "scripts/fingerprint.mjs",
+  "scripts/diagnose.mjs",
+  "scripts/score.mjs",
   "tools/test-pipeline.mjs",
   ".source-to-app.example.json",
   "references/pitfalls.md",
-  "references/ci-matrix.md"
+  "references/ci-matrix.md",
+  "references/reliability.md",
+  "fixtures/electron-minimal/package.json",
+  "fixtures/electron-minimal/package-lock.json",
+  "fixtures/electron-minimal/main.js",
+  "fixtures/electron-minimal/.source-to-app.json"
 ]
 
 const forbidden = [
@@ -113,6 +123,7 @@ function walk(dir) {
   const out = []
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     if (entry.name === '.git' || entry.name === 'node_modules') continue
+    if (['.source-to-app-reports', '.source-to-app-build', '.packaging-parked', 'dist'].includes(entry.name)) continue
     const full = join(dir, entry.name)
     if (entry.isDirectory()) out.push(...walk(full))
     else out.push(full)

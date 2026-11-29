@@ -1,0 +1,65 @@
+name: fixtures
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'fixtures/electron-minimal/**'
+      - 'scripts/**'
+      - '.github/workflows/fixtures.yml'
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  electron:
+    name: Electron ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: win-x64
+          - os: macos-latest
+            target: mac-arm64
+          - os: ubuntu-latest
+            target: linux-x64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Install fixture dependencies
+        working-directory: fixtures/electron-minimal
+        run: npm ci
+      - name: Package with source-to-app
+        shell: bash
+        run: |
+          node scripts/package.mjs \
+            --project-root fixtures/electron-minimal \
+            --desktop-dir . \
+            --target ${{ matrix.target }} \
+            --package-manager npm \
+            --json
+      - name: Verify artifact
+        shell: bash
+        run: |
+          ARTIFACT=$(node -e "console.log(JSON.parse(require('node:fs').readFileSync('fixtures/electron-minimal/.source-to-app-reports/${{ matrix.target }}-manifest.json','utf8')).artifact.directory)")
+          node scripts/verify-artifact.mjs \
+            --project-root fixtures/electron-minimal \
+            --desktop-dir . \
+            --artifact "$ARTIFACT" \
+            --manifest fixtures/electron-minimal/.source-to-app-reports/${{ matrix.target }}-manifest.json \
+            --expect-in-asar "source-to-app fixture" \
+            --size-report \
+            --json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fixture-${{ matrix.target }}
+          path: |
+            fixtures/electron-minimal/.source-to-app-build/**
+            fixtures/electron-minimal/.source-to-app-reports/*
+          if-no-files-found: error

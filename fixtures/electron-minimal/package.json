@@ -1,0 +1,37 @@
+{
+  "name": "source-to-app-electron-fixture",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Minimal real Electron fixture for source-to-app CI",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "package": "electron-builder"
+  },
+  "devDependencies": {
+    "electron": "45.5.0",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "com.lilinshuei.sourceToAppFixture",
+    "productName": "SourceToAppFixture",
+    "files": [
+      "main.js"
+    ],
+    "win": {
+      "target": [
+        "dir"
+      ]
+    },
+    "mac": {
+      "target": [
+        "dir"
+      ]
+    },
+    "linux": {
+      "target": [
+        "dir"
+      ]
+    }
+  }
+}

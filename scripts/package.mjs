@@ -11,7 +11,7 @@
 import { spawn } from 'node:child_process'
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, symlinkSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
-import { loadConfig, packageManagerCommand, tauriTarget } from './config.mjs'
+import { detectArtifactDir, findPackagedRoot, loadConfig, packageManagerCommand, tauriTarget } from './config.mjs'
 import { createManifest, formatManifestSummary, writeManifest } from './manifest.mjs'
 import { createDeliveryPackage } from './delivery-package.mjs'
 import { generateProvenance } from './provenance.mjs'
@@ -20,8 +20,14 @@ import { signArtifact } from './sign-artifact.mjs'
 import { validateUpdateMetadata } from './update-metadata.mjs'
 import { formatSizeReport, buildSizeReport } from './size-report.mjs'
 import { runSmokeTest } from './smoke-test.mjs'
+import { runDoctor } from './doctor.mjs'
+import { classifyFailure, formatFailure } from './errors.mjs'
+import { collectFingerprint, compareFingerprints, loadFingerprint, saveFingerprint } from './fingerprint.mjs'
+import { buildDiagnostic, sanitizeText } from './diagnose.mjs'
+import { scoreBuild } from './score.mjs'
 
-const log = (stage, message) => console.log(`[${stage}] ${message}`)
+let jsonMode = false
+const log = (stage, message) => (jsonMode ? console.error : console.log)(`[${stage}] ${message}`)
 
 function isDir(path) {
   try { return lstatSync(path).isDirectory() } catch { return false }
@@ -108,8 +114,10 @@ function runStreaming(command, argv, options) {
   return new Promise((resolvePromise) => {
     const child = spawn(command, argv, { ...options, stdio: ['inherit', 'pipe', 'pipe'], windowsHide: true })
     let captured = ''
-    child.stdout?.on('data', (chunk) => { captured += chunk.toString(); process.stdout.write(chunk) })
-    child.stderr?.on('data', (chunk) => { captured += chunk.toString(); process.stderr.write(chunk) })
+    const stdoutTarget = jsonMode ? process.stderr : process.stdout
+    const stderrTarget = jsonMode ? process.stderr : process.stderr
+    child.stdout?.on('data', (chunk) => { captured += chunk.toString(); stdoutTarget.write(chunk) })
+    child.stderr?.on('data', (chunk) => { captured += chunk.toString(); stderrTarget.write(chunk) })
     child.once('error', (error) => resolvePromise({ status: 1, output: `${captured}\n${String(error)}` }))
     child.once('close', (status) => resolvePromise({ status: status ?? 1, output: captured }))
   })
@@ -123,7 +131,7 @@ function targetArgs(config) {
   }
   const args = []
   if (config.mode === 'dir') args.push('--dir')
-  if (config.unsigned) args.push('--unsigned')
+  if (config.unsigned && config.builder === 'generic') args.push('--unsigned')
   if (config.targetStyle === 'flags') {
     const [platform, arch] = config.target.split('-')
     if (platform === 'mac' && arch === 'universal') args.push('--mac', '--universal')
@@ -140,16 +148,43 @@ function targetArgs(config) {
 
 async function main() {
   const config = loadConfig(process.argv.slice(2))
+  jsonMode = Boolean(config.args.json)
   const reportsDir = join(config.projectRoot, '.source-to-app-reports')
   mkdirSync(reportsDir, { recursive: true })
 
-  console.log('='.repeat(72))
-  console.log('桌面应用打包')
-  console.log('='.repeat(72))
+  if (!jsonMode) {
+    console.log('='.repeat(72))
+    console.log('桌面应用打包')
+    console.log('='.repeat(72))
+  }
   log('config', `项目根 ${config.projectRoot}`)
   log('config', `桌面端 ${config.desktopDir}`)
   log('config', `${config.packageManager} / ${config.builder} / ${config.script} / ${config.mode} / ${config.target}`)
-  log('config', `未签名 ${config.unsigned} · 冒烟 ${config.smoke.enabled ? 'on' : 'off'}`)
+  log('config', `未签名 ${config.unsigned} · 冒烟 ${config.smoke.enabled ? 'on' : 'off'} · Doctor ${config.doctor.enabled ? 'on' : 'off'}`)
+
+  const fingerprint = collectFingerprint(config)
+  const baselineFile = join(reportsDir, 'last-success.json')
+  const previousFingerprint = loadFingerprint(baselineFile)
+  const fingerprintDiff = compareFingerprints(fingerprint, previousFingerprint)
+  writeFileSync(join(reportsDir, `${config.target}-fingerprint.json`), `${JSON.stringify(fingerprint, null, 2)}\n`)
+  writeFileSync(join(reportsDir, `${config.target}-fingerprint-diff.json`), `${JSON.stringify(fingerprintDiff, null, 2)}\n`)
+  if (fingerprintDiff.hasBaseline && fingerprintDiff.changes.length > 0) {
+    log('fingerprint', `检测到 ${fingerprintDiff.changes.length} 项与上次成功构建不同`)
+    for (const change of fingerprintDiff.changes) log('fingerprint', `${change.field}: ${JSON.stringify(change.previous)} -> ${JSON.stringify(change.current)}`)
+  }
+
+  let doctorReport = null
+  if (config.doctor.enabled) {
+    log('doctor', '运行深度环境检查')
+    doctorReport = await runDoctor(config, { skipNetwork: config.doctor.skipNetwork })
+    writeFileSync(join(reportsDir, `${config.target}-doctor.json`), `${JSON.stringify(doctorReport, null, 2)}\n`)
+    if (!doctorReport.ok) {
+      log('fail', `Doctor 发现 ${doctorReport.summary.blocks} 个阻塞项`)
+      if (jsonMode) console.log(JSON.stringify({ schema: 'source-to-app/build-result/v1', ok: false, stage: 'doctor', doctor: doctorReport, fingerprintDiff }, null, 2))
+      return 1
+    }
+    log('doctor', `${doctorReport.summary.passed} 项通过 / ${doctorReport.summary.warnings} 项警告`)
+  }
 
   const env = { ...process.env }
   env.ELECTRON_MIRROR ??= config.env.ELECTRON_MIRROR || 'https://npmmirror.com/mirrors/electron/'
@@ -168,10 +203,20 @@ async function main() {
     join(config.desktopDir, '.desktop-build', 'targets', config.target, 'runtime'),
     join(config.desktopDir, '.desktop-build', 'targets', config.target, 'packed'),
   ]
+  if (config.builder === 'electron-forge') candidates.push(join(config.desktopDir, 'out'))
   const parked = parkDirectories(candidates, config.parkDir)
 
   const { command, prefix } = packageManagerCommand(config.packageManager)
   const target = targetArgs(config)
+  if (config.builder === 'electron-builder') {
+    const outputDir = config.artifactDirSource === 'explicit'
+      ? config.artifactDir
+      : join(config.buildOutputDir, `${config.target}-${Date.now()}`)
+    config.buildOutputDir = outputDir
+    config.artifactDir = outputDir
+    config.artifactDirSource = 'explicit'
+    log('artifact', `构建输出目录：${outputDir}`)
+  }
   const desktopPkg = JSON.parse(readFileSync(join(config.desktopDir, 'package.json'), 'utf8'))
   const hasTauriScript = typeof desktopPkg.scripts?.tauri === 'string'
   let argv
@@ -179,6 +224,8 @@ async function main() {
     if (hasTauriScript) argv = [...prefix, 'run', 'tauri', '--', ...target.commandArgs]
     else if (config.packageManager === 'npm') argv = [...prefix, 'exec', '--', 'tauri', ...target.commandArgs]
     else argv = [...prefix, 'exec', 'tauri', ...target.commandArgs]
+  } else if (config.builder === 'electron-builder') {
+    argv = [...prefix, 'run', config.script, '--', ...target.commandArgs, `--config.directories.output=${config.buildOutputDir}`]
   } else {
     argv = [...prefix, 'run', config.script, '--', ...target.commandArgs]
   }
@@ -190,20 +237,32 @@ async function main() {
 
   if (status !== 0) {
     log('fail', `构建失败，退出码 ${status}，耗时 ${elapsed}s`)
-    const hint = explainFailure(output)
-    if (hint) {
-      console.log(`  可能是：${hint.why}`)
-      console.log(`  建议：${hint.fix}`)
+    const failure = classifyFailure(output, { stage: 'build', target: config.target, packageManager: config.packageManager, builder: config.builder })
+    writeFileSync(join(reportsDir, `${config.target}-failure.json`), `${JSON.stringify(failure, null, 2)}\n`)
+    const buildLog = join(reportsDir, `${config.target}-build.log`)
+    writeFileSync(buildLog, sanitizeText(output))
+    const diagnostic = await buildDiagnostic(config, { logFile: buildLog, failure, doctor: doctorReport, skipNetwork: true })
+    writeFileSync(join(reportsDir, `${config.target}-diagnostic.json`), `${JSON.stringify(diagnostic, null, 2)}\n`)
+    if (jsonMode) {
+      console.log(JSON.stringify({ schema: 'source-to-app/build-result/v1', ok: false, stage: 'build', failure, diagnostic: join(reportsDir, `${config.target}-diagnostic.json`) }, null, 2))
     } else {
-      console.log('  未命中已知错误模式，请查看上面的原始输出定位第一处报错。')
+      console.log(formatFailure(failure))
+      console.log(`  诊断包：${join(reportsDir, `${config.target}-diagnostic.json`)}`)
     }
     if (parked.length > 0 && config.rollbackOnFailure) rollbackParked(parked)
-    else if (parked.length > 0) console.log(`  暂存目录保留在：${config.parkDir}`)
+    else if (parked.length > 0) log('park', `暂存目录保留在：${config.parkDir}`)
     return 1
   }
 
   log('done', `构建成功，耗时 ${elapsed}s`)
-  const artifactDir = existsSync(config.artifactDir) ? config.artifactDir : config.artifactDir
+  if (config.builder === 'electron-builder') {
+    config.artifactDir = findPackagedRoot(config.buildOutputDir, config.target)
+    log('artifact', `识别产物目录：${config.artifactDir}`)
+  } else if (config.artifactDirSource === 'auto') {
+    config.artifactDir = detectArtifactDir({ desktopDir: config.desktopDir, builder: config.builder, target: config.target })
+    log('artifact', `识别产物目录：${config.artifactDir}`)
+  }
+  const artifactDir = config.artifactDir
   if (!existsSync(artifactDir)) {
     log('fail', `构建结束但找不到产物目录：${artifactDir}`)
     if (parked.length > 0 && config.rollbackOnFailure) rollbackParked(parked)
@@ -212,7 +271,7 @@ async function main() {
 
   const sizeReport = buildSizeReport(artifactDir, config.size)
   writeFileSync(join(reportsDir, `${config.target}-size.json`), `${JSON.stringify(sizeReport, null, 2)}\n`)
-  console.log(formatSizeReport(sizeReport))
+  if (!jsonMode) console.log(formatSizeReport(sizeReport))
 
   let smokeResult = null
   if (config.smoke.enabled) {
@@ -229,7 +288,7 @@ async function main() {
     writeFileSync(join(reportsDir, `${config.target}-smoke.json`), `${JSON.stringify(smokeResult, null, 2)}\n`)
     if (!smokeResult.ok) {
       log('fail', `启动冒烟失败：exit=${smokeResult.exitCode ?? 'n/a'} error=${smokeResult.error || 'process exited early'}`)
-      if (smokeResult.stderrTail) console.log(smokeResult.stderrTail)
+      if (smokeResult.stderrTail && !jsonMode) console.log(smokeResult.stderrTail)
       if (parked.length > 0 && config.rollbackOnFailure) rollbackParked(parked)
       return 1
     }
@@ -241,7 +300,7 @@ async function main() {
     log('sbom', '生成 CycloneDX SBOM')
     sbomResult = generateSbom(config, { output: join(reportsDir, `${config.target}-sbom.cdx.json`) })
     log('sbom', `${sbomResult.generator} · ${sbomResult.output}`)
-    for (const warning of sbomResult.warnings) console.log(`  ! ${warning}`)
+    for (const warning of sbomResult.warnings) log('sbom', warning)
   }
 
   let signatureResult = null
@@ -271,11 +330,13 @@ async function main() {
     log('provenance', provenance.output)
   }
 
+  let updatesResult = null
   if (config.updates.enabled) {
     const updates = validateUpdateMetadata(config, { artifactDir, output: join(reportsDir, `${config.target}-updates.json`) })
+    updatesResult = updates.report
     if (!updates.report.ok) {
       log('fail', '更新元数据校验失败')
-      for (const warning of updates.report.warnings) console.log(`  ! ${warning}`)
+      for (const warning of updates.report.warnings) log('updates', warning)
       if (parked.length > 0 && config.rollbackOnFailure) rollbackParked(parked)
       return 1
     }
@@ -287,8 +348,38 @@ async function main() {
     log('delivery', `${delivery.output} · ${delivery.bytes} bytes · sha256=${delivery.sha256}`)
   }
 
-  if (parked.length > 0) console.log(`  暂存目录（确认产物无误后可删）：${config.parkDir}`)
-  console.log('  下一步：node verify-artifact.mjs --artifact <产物目录> --manifest <manifest.json> --size-report')
+  const score = scoreBuild({
+    manifest,
+    doctor: doctorReport,
+    smokeResult,
+    sizeReport,
+    signatureResult,
+    updatesResult,
+    fingerprintDiff,
+    signatureRequired: config.signing.enabled,
+    updatesRequired: config.updates.enabled,
+    gitDirty: Boolean(manifest.source.gitDirty),
+    maxBytes: (config.size?.maxMb || 2000) * 1024 * 1024,
+  })
+  writeFileSync(join(reportsDir, `${config.target}-score.json`), `${JSON.stringify(score, null, 2)}\n`)
+  saveFingerprint(fingerprint, baselineFile)
+  log('score', `${score.score}/100 (${score.grade}) · ${score.recommendation}`)
+
+  if (jsonMode) {
+    console.log(JSON.stringify({
+      schema: 'source-to-app/build-result/v1',
+      ok: true,
+      stage: 'complete',
+      target: config.target,
+      artifactDir,
+      manifest: manifestPath,
+      score,
+      reportsDir,
+    }, null, 2))
+  } else {
+    if (parked.length > 0) console.log(`  暂存目录（确认产物无误后可删）：${config.parkDir}`)
+    console.log('  下一步：node verify-artifact.mjs --artifact <产物目录> --manifest <manifest.json> --size-report')
+  }
   return 0
 }
 

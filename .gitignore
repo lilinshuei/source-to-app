@@ -1,6 +1,7 @@
 node_modules/
 .dsh-test/
 .source-to-app-reports/
+.source-to-app-build/
 .packaging-parked/
 *.tgz
 __pycache__/

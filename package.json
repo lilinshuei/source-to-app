@@ -1,7 +1,7 @@
 {
   "name": "source-to-app",
-  "version": "2.0.0",
-  "description": "Source-to-App 2.0: package Electron, Forge and Tauri desktop apps with environment healing, artifact manifests, size reports, smoke tests, SBOM, signing and delivery bundles. | 源码到双击即用：自动处理镜像、长路径与缓存，提供证据清单、体积报告、启动冒烟、SBOM、签名和客户交付包。",
+  "version": "2.1.0",
+  "description": "Source-to-App 2.1: reliable Electron, Forge and Tauri packaging with structured errors, deep doctor checks, toolchain drift detection, diagnostics, success scoring, SBOM, signing and delivery bundles. | 源码到双击即用 2.1：增加结构化错误、深度体检、工具链漂移检测、诊断包与成功评分。",
   "author": "李临水",
   "keywords": [
     "electron",
@@ -21,6 +21,10 @@
     "provenance",
     "signing",
     "auto-update",
+    "reliability",
+    "diagnostics",
+    "doctor",
+    "fingerprint",
     "skill",
     "dsh",
     "dsh-plugin",

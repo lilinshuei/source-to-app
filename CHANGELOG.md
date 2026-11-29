@@ -1,5 +1,31 @@
 # Changelog
 
+## 2.1.0 — 2026-11-29
+
+### Added
+
+- 结构化错误分类：错误码、置信度、证据与安全/需确认的建议动作。
+- 深度 Doctor：工具链、锁文件、磁盘、路径、原生模块、缓存、网络与签名检查。
+- 工具链指纹与 last-success 漂移检测。
+- 脱敏诊断包：日志尾部、Doctor、指纹、产物摘要与环境变量键名。
+- 证据型成功评分：0–100 分，明确标注不是成功率概率。
+- `preflight / doctor / package / verify / smoke` 支持 `--json`。
+- electron-builder 独立输出目录 `.source-to-app-build/<target>-<timestamp>/`，减少旧产物文件锁。
+- 最小真实 Electron fixture 与 Windows/macOS/Linux CI 矩阵。
+- `references/reliability.md` 可靠性指南。
+
+### Fixed
+
+- electron-builder / Forge 不再收到不支持的 `--unsigned` 参数；该参数只用于 generic 脚本。
+- 构建后重新识别 `win-unpacked` / `.app` / Linux 可执行目录，避免在父目录做冒烟。
+- `EBUSY` / 文件锁被归类为 `RESOURCE_BUSY`，给出关闭占用、暂存输出、重试建议。
+- 签名错误分类不再把帮助文本中的普通 “signing” 字样误判为证书失败。
+
+### Verification
+
+- 真实 Electron 45.5.0 + electron-builder 26.18.0 在 Windows 本地完成构建、启动冒烟、manifest 校验和体积报告。
+- 成功评分 96/100；产物 72 个文件，manifest 逐文件 SHA-256 校验通过。
+
 ## 2.0.0 — 2026-11-29
 
 ### Added

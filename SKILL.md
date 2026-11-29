@@ -2,7 +2,7 @@
 name: source-to-app
 display_name: 把源码变成能双击用的程序
 display_name_en: From Source Code to a Double-Click App
-description: 把 Electron / Electron Forge / Tauri 桌面项目的源码打包成可分发目录或安装程序，自动处理国内镜像、长路径、构建缓存清理、产物校验、启动冒烟、体积分析、证据清单、SBOM、签名与客户交付包。当用户说打包、出包、构建 exe、生成安装包、发布桌面版、打包失败排障、确认包里有没有某个文件、检查包能不能启动、做 SBOM 或签名时使用。
+description: 把 Electron / Electron Forge / Tauri 桌面项目的源码打包成可分发目录或安装程序，自动处理国内镜像、长路径、构建缓存清理、产物校验、启动冒烟、体积分析、证据清单、SBOM、签名与客户交付包；2.1 增加结构化错误、深度 Doctor、工具链漂移检测、诊断包与成功评分。当用户说打包、出包、构建 exe、生成安装包、发布桌面版、打包失败排障、检查包能不能启动、做 SBOM 或签名时使用。
 description_zh: 一条命令把桌面项目源码变成别人能双击运行的程序，自动绕开国内网络、Windows 长路径、构建清理被拦这些坑，并给出证据清单、体积报告、启动冒烟、SBOM、签名和客户交付包。
 description_en: Turn Electron, Electron Forge or Tauri source into a double-clickable desktop app, with mirror and long-path healing, artifact manifests, size reports, launch smoke tests, SBOM, signing and customer delivery bundles.
 examples_zh:
@@ -13,7 +13,7 @@ examples_en:
   - "Package this desktop app into something I can hand to someone"
   - "The build keeps failing with fetch failed — what's wrong?"
   - "Check whether the model file actually made it into the build"
-version: 2.0.0
+version: 2.1.0
 author: "lilinshuei"
 ---
 
@@ -213,6 +213,18 @@ node <技能目录>/scripts/package.mjs \
 
 报告默认写入 `<项目根>/.source-to-app-reports/`，不会混进产物目录。
 
+## 2.1 可靠性层
+
+- **JSON 优先**：`preflight / doctor / package / verify / smoke` 都支持 `--json`，Agent 可以直接读取结构化结果。
+- **深度 Doctor**：检查工具链、锁文件、磁盘、路径、原生模块、缓存、网络和签名前提。
+- **错误分类**：失败时返回 `errorCode / confidence / evidence / suggestedActions`，并区分安全自动修复与需确认动作。
+- **工具链漂移检测**：与上次成功构建比较 Node、包管理器、构建器、锁文件和 Git 状态。
+- **诊断包**：失败自动收集脱敏日志、Doctor、指纹和产物摘要。
+- **成功评分**：根据证据完整度给出 0–100 分，明确标注“不是成功率概率”。
+- **独立输出目录**：electron-builder 默认写入 `.source-to-app-build/<target>-<timestamp>/`，避免旧产物文件锁导致 `EBUSY`。
+
+完整说明见 `references/reliability.md`。
+
 ## 多平台与 Tauri
 
 目标支持 `win-x64`、`win-arm64`、`mac-x64`、`mac-arm64`、`mac-universal`、`linux-x64`、`linux-arm64`。跨平台构建优先放 CI 矩阵，完整 macOS 签名/公证需要 macOS runner。
@@ -271,5 +283,11 @@ Tauri 项目会自动识别 `src-tauri/`，把 target 映射为 Rust target trip
 | `scripts/provenance.mjs` | SLSA 风格 provenance |
 | `scripts/update-metadata.mjs` | electron-updater / Tauri 更新元数据校验 |
 | `scripts/delivery-package.mjs` | 客户交付包与 SHA256SUMS |
+| `scripts/errors.mjs` | 结构化错误分类与建议动作 |
+| `scripts/doctor.mjs` | 深度工具链、缓存、网络与签名检查 |
+| `scripts/fingerprint.mjs` | 工具链指纹、last-success 基线漂移检测 |
+| `scripts/diagnose.mjs` | 脱敏诊断包与日志收集 |
+| `scripts/score.mjs` | 证据型成功评分 |
 | `references/pitfalls.md` | 常见坑的症状、根因、确认与修复 |
 | `references/ci-matrix.md` | 多平台 CI、签名与 provenance 示例 |
+| `references/reliability.md` | 2.1 可靠性层完整说明 |

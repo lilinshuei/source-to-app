@@ -2,14 +2,14 @@
 
 <img src="assets/banner.svg" alt="source-to-app · desktop packaging and release pipeline" width="100%">
 
-<h1>source-to-app 2.0 · Desktop Packaging & Release</h1>
+<h1>source-to-app 2.1 · Reliable Desktop Packaging & Release</h1>
 
 <p><b>From source code to a verified, signed, double-click-ready app.</b></p>
 
-<p>Electron / Electron Forge / Tauri packaging with mirror and long-path healing, artifact manifests, size reports, launch smoke tests, SBOM, signing and customer delivery bundles.</p>
+<p>Electron / Electron Forge / Tauri packaging with mirror and long-path healing, artifact manifests, size reports, launch smoke tests, SBOM, signing and customer delivery bundles — now with structured errors, deep Doctor checks, drift detection and diagnostics.</p>
 
 [![validate](https://github.com/lilinshuei/source-to-app/actions/workflows/validate.yml/badge.svg)](https://github.com/lilinshuei/source-to-app/actions/workflows/validate.yml)
-[![Version](https://img.shields.io/badge/version-2.0.0-6f42c1?style=flat-square)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.1.0-6f42c1?style=flat-square)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-2ea44f?style=flat-square)](LICENSE)
 [![npm](https://img.shields.io/npm/v/source-to-app?style=flat-square)](https://www.npmjs.com/package/source-to-app)
 [![dsh-plugin](https://img.shields.io/badge/topic-dsh--plugin-1f6feb?style=flat-square)](https://github.com/topics/dsh-plugin)
@@ -38,6 +38,18 @@ source-to-app splits the journey into evidence-backed steps: preflight, one-comm
 - **Build evidence manifest** — Git commit, lockfile hashes, tool versions, target, artifact hashes, smoke result and signature status.
 - **Release closed loop** — CycloneDX SBOM, SLSA-style provenance, Windows/macOS signing hooks, update metadata validation and customer delivery archives.
 - **Safe rollback** — parked directories are recorded and restored on failure when the original path is still free.
+
+## What's new in 2.1
+
+- **Structured failures** — error codes, confidence, evidence and safe/confirm suggested actions.
+- **Deep Doctor** — toolchain, lockfile, disk, path, native-module, cache, network and signing checks.
+- **Fingerprint drift detection** — compares the current build with the last successful toolchain/source fingerprint.
+- **Diagnostic bundles** — sanitized logs, Doctor output, fingerprint and artifact summary on failure.
+- **Success score** — a 0–100 evidence-completeness score, explicitly not a probability guarantee.
+- **Fresh electron-builder output directories** — avoids Windows `EBUSY` failures caused by locked previous artifacts.
+- **Real Electron fixture CI** — Windows, macOS and Linux builds with deterministic launch smoke tests.
+
+See [the reliability guide](references/reliability.md) for the full workflow.
 
 ## Install
 
@@ -169,6 +181,30 @@ Add `--sign` when signing credentials are available in the environment, or `--dr
 
 Secrets never belong in this file. Signing passwords and Apple credentials are read from environment variables or CI secrets.
 
+## Reliability commands
+
+```bash
+# Fast preflight as JSON
+node scripts/preflight.mjs --project-root . --json
+
+# Deep environment and toolchain check
+node scripts/doctor.mjs --project-root . --desktop-dir apps/desktop
+
+# Build with machine-readable final output
+node scripts/package.mjs --project-root . --target win-x64 --json
+
+# Collect a sanitized diagnostic bundle after a failure
+node scripts/diagnose.mjs --project-root . --log build.log --skip-network --json
+```
+
+Reports are written to `.source-to-app-reports/`:
+
+- `<target>-doctor.json`
+- `<target>-fingerprint.json` / `<target>-fingerprint-diff.json`
+- `<target>-failure.json` / `<target>-diagnostic.json`
+- `<target>-score.json`
+- `last-success.json`
+
 ## Platforms
 
 | Target | Platform | Notes |
@@ -218,14 +254,22 @@ source-to-app/
 │   ├── sign-artifact.mjs
 │   ├── provenance.mjs
 │   ├── update-metadata.mjs
-│   └── delivery-package.mjs
+│   ├── delivery-package.mjs
+│   ├── errors.mjs
+│   ├── doctor.mjs
+│   ├── fingerprint.mjs
+│   ├── diagnose.mjs
+│   └── score.mjs
 ├── references/
 │   ├── pitfalls.md
-│   └── ci-matrix.md
+│   ├── ci-matrix.md
+│   └── reliability.md
 ├── tools/
 │   ├── validate.mjs
 │   ├── smoke.mjs
 │   └── test-pipeline.mjs
+├── fixtures/electron-minimal/
+├── .github/workflows/fixtures.yml
 ├── .source-to-app.example.json
 ├── lib/index.js
 ├── cordis.patch.yml

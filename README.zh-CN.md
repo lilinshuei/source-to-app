@@ -2,14 +2,14 @@
 
 <img src="assets/banner.svg" alt="source-to-app · 桌面打包与发布管线" width="100%">
 
-<h1>source-to-app 2.0 · 桌面打包与发布</h1>
+<h1>source-to-app 2.1 · 可靠的桌面打包与发布</h1>
 
 <p><b>从源码到可验证、可签名、双击即用的程序。</b></p>
 
-<p>Electron / Electron Forge / Tauri 打包：自动处理镜像、长路径与缓存，提供证据清单、体积报告、启动冒烟、SBOM、签名和客户交付包。</p>
+<p>Electron / Electron Forge / Tauri 打包：自动处理镜像、长路径与缓存，提供证据清单、体积报告、启动冒烟、SBOM、签名和客户交付包；2.1 再增加结构化错误、深度 Doctor、工具链漂移检测和诊断包。</p>
 
 [![validate](https://github.com/lilinshuei/source-to-app/actions/workflows/validate.yml/badge.svg)](https://github.com/lilinshuei/source-to-app/actions/workflows/validate.yml)
-[![Version](https://img.shields.io/badge/version-2.0.0-6f42c1?style=flat-square)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.1.0-6f42c1?style=flat-square)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-2ea44f?style=flat-square)](LICENSE)
 [![npm](https://img.shields.io/npm/v/source-to-app?style=flat-square)](https://www.npmjs.com/package/source-to-app)
 [![dsh-plugin](https://img.shields.io/badge/topic-dsh--plugin-1f6feb?style=flat-square)](https://github.com/topics/dsh-plugin)
@@ -38,6 +38,18 @@ source-to-app 把这段路拆成有证据的几步：体检、一条命令打包
 - **构建证据清单** — Git commit、lockfile 哈希、工具版本、目标平台、产物哈希、冒烟结果和签名状态。
 - **发布闭环** — CycloneDX SBOM、SLSA 风格 provenance、Windows/macOS 签名钩子、更新元数据校验和客户交付包。
 - **失败可回滚** — 暂存目录有清单；失败且原路径仍空闲时自动恢复。
+
+## 2.1 更新了什么
+
+- **结构化失败**：错误码、置信度、证据，以及安全自动修复 / 需人工确认的建议动作。
+- **深度 Doctor**：检查工具链、锁文件、磁盘、路径、原生模块、缓存、网络和签名前提。
+- **工具链漂移检测**：把当前构建与上次成功构建的 Node、包管理器、构建器、锁文件和 Git 状态对比。
+- **诊断包**：失败时自动收集脱敏日志、Doctor、指纹和产物摘要。
+- **成功评分**：0–100 证据完整度，明确不是成功率概率。
+- **独立构建输出目录**：electron-builder 不再覆盖旧 `dist`，减少 Windows `EBUSY` 文件锁。
+- **真实 Electron Fixture CI**：Windows、macOS、Linux 真构建，并做确定性启动冒烟。
+
+完整说明见[可靠性指南](references/reliability.md)。
 
 ## 安装
 
@@ -169,6 +181,30 @@ node scripts/package.mjs \
 
 签名密码、Apple 凭证等秘密只从环境变量或 CI Secret 读取，不能写进这个配置文件。
 
+## 可靠性命令
+
+```bash
+# 快速体检，输出 JSON
+node scripts/preflight.mjs --project-root . --json
+
+# 深度环境与工具链检查
+node scripts/doctor.mjs --project-root . --desktop-dir apps/desktop
+
+# 构建并输出机器可读结果
+node scripts/package.mjs --project-root . --target win-x64 --json
+
+# 失败后收集脱敏诊断包
+node scripts/diagnose.mjs --project-root . --log build.log --skip-network --json
+```
+
+报告写入 `.source-to-app-reports/`：
+
+- `<target>-doctor.json`
+- `<target>-fingerprint.json` / `<target>-fingerprint-diff.json`
+- `<target>-failure.json` / `<target>-diagnostic.json`
+- `<target>-score.json`
+- `last-success.json`
+
 ## 支持平台
 
 | target | 平台 | 说明 |
@@ -218,14 +254,22 @@ source-to-app/
 │   ├── sign-artifact.mjs
 │   ├── provenance.mjs
 │   ├── update-metadata.mjs
-│   └── delivery-package.mjs
+│   ├── delivery-package.mjs
+│   ├── errors.mjs
+│   ├── doctor.mjs
+│   ├── fingerprint.mjs
+│   ├── diagnose.mjs
+│   └── score.mjs
 ├── references/
 │   ├── pitfalls.md
-│   └── ci-matrix.md
+│   ├── ci-matrix.md
+│   └── reliability.md
 ├── tools/
 │   ├── validate.mjs
 │   ├── smoke.mjs
 │   └── test-pipeline.mjs
+├── fixtures/electron-minimal/
+├── .github/workflows/fixtures.yml
 ├── .source-to-app.example.json
 ├── lib/index.js
 ├── cordis.patch.yml
